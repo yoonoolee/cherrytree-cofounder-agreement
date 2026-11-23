@@ -4,6 +4,7 @@ import { UserButton, useClerk } from '@clerk/react';
 
 import { useUser } from '../hooks/useUser.ts';
 import ArrowButton from '../components/ArrowButton.tsx';
+import LogoMark from '../components/LogoMark.tsx';
 import PaymentModal from '../components/PaymentModal.tsx';
 import ErrorState from '../components/status/ErrorState.tsx';
 import Skeleton from '../components/status/Skeleton.tsx';
@@ -151,18 +152,7 @@ function DashboardPage() {
     <div className="flex min-h-dvh flex-col bg-dash-canvas font-dash-sans font-light text-dash-ink">
       {/* Spaced like the landing nav, so the bar sits in the same place on both. */}
       <header className="flex w-full items-center justify-between px-dash-gutter py-3.5">
-        {/* The landing nav's cherry mark. */}
-        <svg viewBox="23 23 81 66" width={30} height={24} role="img" aria-label="Cherrytree">
-          <path
-            d="M44 62 Q46 38 62 28 M82 62 Q84 38 100 28"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={7}
-            strokeLinecap="round"
-          />
-          <circle cx={38} cy={74} r={14} fill="currentColor" />
-          <circle cx={76} cy={74} r={14} fill="currentColor" />
-        </svg>
+        <LogoMark size={36} />
         <nav aria-label="Main" className="flex items-center gap-1.5">
           <button onClick={() => openUserProfile()} className={NAV_LINK}>
             Billing
