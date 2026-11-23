@@ -1,7 +1,24 @@
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@200..400&family=Outfit:wght@200;300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@100..500&family=Instrument+Serif:ital@0;1&family=Manrope:wght@200..400&family=Outfit:wght@200;300;400;500;600&display=swap');
 
 /* Scan from apps/web, not the working directory, so root-level Vitest runs see the classes. */
 @import 'tailwindcss' source('..');
+
+/* Instrument Serif widened 10% (outlines and advances), the landing page's display serif. Self-hosted
+   modified copy under the OFL; see public/fonts/instrument-serif-wide-OFL.txt. */
+@font-face {
+  font-family: 'Instrument Serif Wide';
+  src: url('/fonts/instrument-serif-wide-regular.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Instrument Serif Wide';
+  src: url('/fonts/instrument-serif-wide-italic.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+}
 
 @theme {
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -27,6 +44,24 @@
   --color-needs: #efc3a8;
   --color-needs-ink: #c85a32;
   --color-danger: #a8402f;
+
+  /* Dashboard: the landing page's type (Geist text, Instrument Serif Wide headings) on a white page. */
+  --font-dash-sans: 'Geist', sans-serif;
+  --font-dash-serif: 'Instrument Serif Wide', serif;
+  --color-dash-canvas: #ffffff;
+  --color-dash-surface: #f2f2f2;
+  --color-dash-card: #ffffff;
+  --color-dash-line: #ebebeb;
+  --color-dash-ink: #222222;
+  --color-dash-body: #555555;
+  --color-dash-muted: #737373;
+  --color-dash-accent: #222222;
+  /* Landing card: 9px corners (6px nested), a hairline border and a soft lift off the white page. */
+  /* The landing nav's side margin: 6vw (24-80px), widening to keep its content at 1280px. */
+  --spacing-dash-gutter: max(clamp(24px, 6vw, 80px), calc((100vw - 1280px) / 2));
+  --radius-dash: 9px;
+  --radius-dash-inner: 6px;
+  --shadow-dash-card: 0 1px 2px rgb(34 30 25 / 0.04), 0 8px 24px rgb(34 30 25 / 0.06);
 
   /* Motion: entrances ease out (quick start, soft landing) and stay under half a second. */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);

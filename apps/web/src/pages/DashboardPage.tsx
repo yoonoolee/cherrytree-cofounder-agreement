@@ -1,17 +1,107 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { UserButton, useClerk } from '@clerk/react';
 
 import { useUser } from '../hooks/useUser.ts';
+import ArrowButton from '../components/ArrowButton.tsx';
 import PaymentModal from '../components/PaymentModal.tsx';
 import ErrorState from '../components/status/ErrorState.tsx';
 import Skeleton from '../components/status/Skeleton.tsx';
+import {
+  AGREEMENT_STEPS,
+  SHARE_COPIED_MS,
+  SHARE_URL,
+  agreementStage,
+  editedLabel,
+} from '../constants/dashboard.ts';
 import { PROJECT_LOAD_ERROR } from '../constants/project.ts';
-import { useProjects } from '../hooks/useProjects.ts';
-import { formatTimeAgo } from '../utils/dateUtils.ts';
+import { useNextSection } from '../hooks/useNextSection.ts';
+import { useProjects, type ProjectWithId } from '../hooks/useProjects.ts';
 
-/** Shown on every card until progress is derived from the agent conversation. */
-const PROJECT_PROGRESS_PERCENT = 0;
+/*
+ * Layout after causal.so (a quiet top bar, a centred headline, one card), in the landing page's
+ * fonts, card and button. Colours are the `dash-*` tokens in index.css.
+ */
+
+/** The landing nav's links. */
+const NAV_LINK =
+  'px-[11px] pt-2.5 pb-1.5 text-[15px] tracking-[0.01em] text-dash-muted transition-colors hover:text-dash-ink';
+const TEXT_LINK = 'px-3.5 py-1.5 text-[13px] text-dash-body transition-colors hover:text-dash-ink';
+const CARD_HEADING = 'font-dash-serif leading-[1.1] font-normal tracking-[0.01em]';
+
+/** The one card on the page: the landing page's white card (9px corners, hairline border, soft lift). */
+function Card({
+  label,
+  className = 'p-8',
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-label={label}
+      className={`overflow-hidden rounded-dash border border-dash-line bg-dash-card shadow-dash-card ${className}`}
+    >
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The project being worked on: a tinted band with its name and status (like the landing page's
+ * bento tiles), where it stands as a segmented bar, and the one next step.
+ */
+function AgreementCard({ project, onOpen }: { project: ProjectWithId; onOpen: () => void }) {
+  const stage = agreementStage(project.draftStatus);
+  const name = project.name || 'Untitled Project';
+  // Only the interview has sections to resume at.
+  const nextSection = useNextSection(project.id, stage.step === 0);
+  return (
+    <Card label={name} className="p-2">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 rounded-dash-inner bg-dash-surface px-7 pt-16 pb-6">
+        <div>
+          <h2 className={`${CARD_HEADING} text-[clamp(30px,3vw,40px)]`}>{name}</h2>
+          {nextSection && (
+            <p className="mt-2 text-[13px] text-dash-body">Next section: {nextSection}</p>
+          )}
+        </div>
+        <p className="text-[13px] text-dash-muted">
+          {stage.status} · <span>{editedLabel(project)}</span>
+        </p>
+      </div>
+
+      <div className="px-7 pt-7 pb-6">
+        {/* One segment per step: finished steps are filled, the current one half filled until the
+            dashboard knows how far through it the user is. */}
+        <ol className="grid grid-cols-4 gap-1.5">
+          {AGREEMENT_STEPS.map((label, index) => {
+            const state = index < stage.step ? 'done' : index === stage.step ? 'current' : 'todo';
+            return (
+              <li key={label} aria-current={state === 'current' ? 'step' : undefined}>
+                <div className="h-1 overflow-hidden rounded-full bg-dash-surface">
+                  <div
+                    className={`h-full rounded-full bg-dash-accent ${state === 'done' ? 'w-full' : state === 'current' ? 'w-1/2' : 'w-0'}`}
+                  />
+                </div>
+                <span
+                  className={`mt-2.5 block text-[13px] ${state === 'todo' ? 'text-dash-muted' : 'text-dash-ink'}`}
+                >
+                  {label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+
+        <div className="mt-8">
+          <ArrowButton onClick={onOpen}>{stage.action}</ArrowButton>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 function DashboardPage() {
   const navigate = useNavigate();
@@ -25,41 +115,29 @@ function DashboardPage() {
   } = useUser();
   const { openUserProfile } = useClerk();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  // "Link copied" reverts to the label after a moment.
+  useEffect(() => {
+    if (!linkCopied) return;
+    const timer = setTimeout(() => setLinkCopied(false), SHARE_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(SHARE_URL);
+      setLinkCopied(true);
+    } catch {
+      // Clipboard access denied (permissions, insecure context): the label stays as it is.
+    }
+  };
 
   const { projects, loading } = useProjects(currentUser, userMemberships, orgsLoaded, authLoading);
-
   const projectsLoading = authLoading || loading;
-
-  // Cards rise in as they scroll into view, once the projects are in.
-  useEffect(() => {
-    if (projectsLoading) return;
-
-    const cards = document.querySelectorAll<HTMLElement>('[data-animate-card]');
-    cards.forEach((card) => {
-      card.style.opacity = '0';
-      card.style.transform = 'translateY(16px)';
-    });
-
-    const cardArray: Element[] = Array.from(cards);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting && entry.target instanceof HTMLElement) {
-            const delay = cardArray.indexOf(entry.target) * 0.05;
-            entry.target.style.transition = `opacity 0.45s ease ${delay}s, transform 0.45s ease ${delay}s, background 0.2s`;
-            entry.target.style.opacity = '1';
-            entry.target.style.transform = 'translateY(0)';
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.05 },
-    );
-
-    cards.forEach((card) => observer.observe(card));
-
-    return () => observer.disconnect();
-  }, [projectsLoading]);
+  // Projects come most recently opened first: the first is the one to continue.
+  const [current, ...others] = projects;
+  const openProject = (project: ProjectWithId) => void navigate(`/projects/${project.id}`);
 
   if (authFailed) {
     return (
@@ -70,454 +148,107 @@ function DashboardPage() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        background: '#F6F3EE',
-        fontFamily: 'var(--font-ui)',
-        color: '#1a1a1a',
-      }}
-    >
-      {/* Sidebar */}
-      <aside
-        style={{
-          width: '210px',
-          minWidth: '210px',
-          background: '#F1EEE9',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: '28px 0 24px',
-          overflowY: 'auto',
-          position: 'fixed',
-          height: '100vh',
-          top: 0,
-          left: 0,
-          zIndex: 10,
-        }}
-      >
-        {/* Logo */}
-        <div style={{ padding: '20px 30px 40px' }}>
-          <svg width="52" height="52" viewBox="22 22 56 56" xmlns="http://www.w3.org/2000/svg">
-            <path
-              d="M70.63,61.53c-.77-5.18-5.27-6.64-10.45-5.86l-.39.06C57.39,47.09,53,42.27,49.53,39.66c3.65.71,6.83.23,9.74-3.08,1.9-2.18,2.83-5.14,5.75-7.53a.46.46,0,0,0-.17-.8c-5.07-1.4-11.84-1.08-15.43,3a13.83,13.83,0,0,0-3.17,6.38,18.48,18.48,0,0,0-4.87-1.73.35.35,0,0,0-.41.3l-.23,1.62a.35.35,0,0,0,.28.4A17.86,17.86,0,0,1,45.74,40c2.49,6.14-2.9,13.55-5.88,17-4.7-1.25-9-.37-10.28,4.33a8.89,8.89,0,1,0,17.15,4.67c1.16-4.26-1.42-7.08-5.4-8.54A37.59,37.59,0,0,0,45,52.51c2.59-4.14,3.57-8,2.91-11.25l.42.3A25.14,25.14,0,0,1,58.47,56c-4.28,1.08-7.25,3.73-6.57,8.31a9.47,9.47,0,1,0,18.73-2.79Z"
-              fill="#1a1a1a"
-              shapeRendering="geometricPrecision"
-            />
-          </svg>
-        </div>
-
-        {/* Platform nav */}
-        <div style={{ marginTop: '8px' }}>
-          <div
-            style={{
-              fontSize: '0.6875rem',
-              color: '#aaa',
-              padding: '0 20px 10px',
-              letterSpacing: '0.019em',
-            }}
-          >
-            Platform
-          </div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {[
-              { label: 'Dashboard', action: () => navigate('/dashboard'), active: true },
-              { label: 'Recent Documents', action: null },
-              { label: 'Chat with AI', action: null },
-              { label: 'Billing', action: () => openUserProfile() },
-            ].map(({ label, action, active }) => (
-              <li key={label}>
-                <button
-                  onClick={action || undefined}
-                  disabled={!action}
-                  style={{
-                    display: 'block',
-                    width: active ? 'calc(100% - 20px)' : '100%',
-                    textAlign: 'left',
-                    padding: '10px 20px',
-                    fontSize: '0.84375rem',
-                    color: active ? '#1a1a1a' : !action ? '#ccc' : '#666',
-                    background: active ? '#e3dfd8' : 'none',
-                    border: 'none',
-                    cursor: action ? 'pointer' : 'default',
-                    borderRadius: active ? '5px' : 0,
-                    margin: active ? '0 10px' : 0,
-                    transition: 'color 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* Resources nav */}
-        <div style={{ marginTop: '40px' }}>
-          <div
-            style={{
-              fontSize: '0.6875rem',
-              color: '#aaa',
-              padding: '0 20px 10px',
-              letterSpacing: '0.019em',
-            }}
-          >
-            Resources
-          </div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {[
-              {
-                label: 'Newsletter',
-                action: () => window.open('https://cherrytree.beehiiv.com/', '_blank'),
-              },
-              {
-                label: 'Contact',
-                action: () => window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 }),
-              },
-            ].map(({ label, action }) => (
-              <li key={label}>
-                <button
-                  onClick={action}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '10px 20px',
-                    fontSize: '0.84375rem',
-                    color: '#666',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    transition: 'color 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </aside>
-
-      {/* Main content */}
-      <main style={{ marginLeft: '210px', flex: 1, overflowY: 'auto', padding: '32px 52px 60px' }}>
-        {/* Top bar */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '36px' }}>
-          <UserButton appearance={{ elements: { avatarBox: 'w-8 h-8' } }} />
-        </div>
-
-        {/* Welcome */}
-        <h1
-          className="animate-rise"
-          style={{
-            fontFamily: 'var(--font-ui)',
-            fontSize: '2.75rem',
-            letterSpacing: 'calc(-0.5px + 0.009em)',
-            marginBottom: '12px',
-            lineHeight: 1.1,
-          }}
-        >
-          Welcome back, <em>{currentUser?.firstName || 'there'}</em>.
-        </h1>
-        <p
-          className="animate-rise [animation-delay:80ms]"
-          style={{
-            fontSize: '0.875rem',
-            color: '#555',
-            lineHeight: 1.55,
-            maxWidth: '440px',
-            marginBottom: '40px',
-          }}
-        >
-          {projectsLoading
-            ? '\u00a0'
-            : projects.length > 0
-              ? "Let's jump back into your open agreements."
-              : 'Create your first cofounder agreement to get started.'}
-        </p>
-
-        {/* Agreement cards: placeholders in their shape until the projects are in */}
-        {projectsLoading && (
-          <div role="status">
-            <span className="sr-only">Loading your agreements</span>
-            <Skeleton className="mb-3 h-38 rounded-[5px]" />
-            <Skeleton className="mb-3 h-24 rounded-[5px] opacity-70" />
-          </div>
-        )}
-        {!projectsLoading &&
-          projects.map((project) => {
-            const progress = PROJECT_PROGRESS_PERCENT;
-
-            const lastEditTime = project.lastUpdated || project.createdAt;
-            const timeAgo = lastEditTime ? formatTimeAgo(lastEditTime) : '';
-
-            return (
-              <div
-                key={project.id}
-                data-card
-                data-animate-card
-                style={{
-                  background: '#e3dfd8',
-                  borderRadius: '5px',
-                  padding: '22px 24px 0',
-                  marginBottom: '12px',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'stretch',
-                    gap: '16px',
-                  }}
-                >
-                  {/* Left */}
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: '0.71875rem',
-                        color: '#888',
-                        marginBottom: '10px',
-                        letterSpacing: '0.019em',
-                      }}
-                    >
-                      Cofounder Agreement
-                    </div>
-                    <div
-                      style={{
-                        fontFamily: 'var(--font-ui)',
-                        fontSize: '2rem',
-                        letterSpacing: 'calc(-0.3px + 0.009em)',
-                        marginBottom: '44px',
-                        lineHeight: 1.1,
-                      }}
-                    >
-                      {project.name || 'Untitled Project'}
-                    </div>
-
-                    {/* Meta */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '20px',
-                        paddingBottom: '18px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      {timeAgo && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontSize: '0.75rem',
-                            color: '#666',
-                          }}
-                        >
-                          <svg
-                            style={{ width: '13px', height: '13px', opacity: 0.6, flexShrink: 0 }}
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                          >
-                            <circle cx="12" cy="12" r="9" />
-                            <path d="M12 7v5l3 3" strokeLinecap="round" />
-                          </svg>
-                          Edited {timeAgo}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-end',
-                      justifyContent: 'space-between',
-                      paddingTop: '2px',
-                      paddingBottom: '18px',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <div
-                      style={{
-                        background: '#C7CECB',
-                        borderRadius: '4px',
-                        padding: '14px 20px 10px',
-                        textAlign: 'center',
-                        minWidth: '100px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontFamily: 'var(--font-ui)',
-                          fontSize: '2.5rem',
-                          color: '#4B7263',
-                          lineHeight: 1,
-                          letterSpacing: 'calc(2px + 0.009em)',
-                        }}
-                      >
-                        {progress}%
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '0.6875rem',
-                          color: '#4B7263',
-                          marginTop: '2px',
-                        }}
-                      >
-                        Completed
-                      </div>
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        const card = e.currentTarget.closest('[data-card]') ?? e.currentTarget;
-                        const rect = card.getBoundingClientRect();
-
-                        const overlay = document.createElement('div');
-                        overlay.style.cssText = `
-                        position: fixed;
-                        top: ${rect.top}px;
-                        left: ${rect.left}px;
-                        width: ${rect.width}px;
-                        height: ${rect.height}px;
-                        background: #e3dfd8;
-                        border-radius: 5px;
-                        z-index: 9999;
-                        pointer-events: none;
-                        transition: top 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                                    left 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                                    width 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                                    height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                                    border-radius 0.4s ease,
-                                    background 0.12s ease 0.05s;
-                      `;
-                        document.body.appendChild(overlay);
-
-                        // Force reflow then expand to fullscreen + shift to the project page background
-                        overlay.getBoundingClientRect();
-                        requestAnimationFrame(() => {
-                          overlay.style.top = '0';
-                          overlay.style.left = '0';
-                          overlay.style.width = '100vw';
-                          overlay.style.height = '100vh';
-                          overlay.style.borderRadius = '0';
-                          overlay.style.background = '#F6F3EE';
-                        });
-
-                        setTimeout(() => {
-                          void navigate(`/projects/${project.id}`);
-                          // Give React a couple frames to render the project page, then fade the overlay out
-                          setTimeout(() => {
-                            overlay.style.transition = 'opacity 0.35s ease';
-                            overlay.style.opacity = '0';
-                            setTimeout(() => overlay.remove(), 380);
-                          }, 80);
-                        }, 560);
-                      }}
-                      style={{
-                        background: '#4e7068',
-                        color: '#fff',
-                        border: 'none',
-                        borderRadius: '3px',
-                        padding: '9px 24px',
-                        fontFamily: 'var(--font-ui)',
-                        fontSize: '0.8125rem',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        transition: 'background 0.2s',
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = '#3d5a54')}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = '#4e7068')}
-                    >
-                      Continue
-                    </button>
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div
-                  style={{
-                    height: '4px',
-                    background: '#c4c0b7',
-                    margin: '0 -24px',
-                    position: 'relative',
-                  }}
-                >
-                  <div
-                    style={{
-                      height: '100%',
-                      width: `${progress}%`,
-                      background: '#4B7263',
-                      transition: 'width 0.8s ease',
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-
-        {/* Create new card */}
-        {!projectsLoading && (
-          <button
-            data-animate-card
-            onClick={() => setShowPaymentModal(true)}
-            style={{
-              width: '100%',
-              background: '#b6c8c0',
-              borderRadius: '5px',
-              padding: '26px 28px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              border: 'none',
-              cursor: 'pointer',
-              marginBottom: '12px',
-              transition: 'background 0.2s',
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = '#A8BCB3')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = '#b6c8c0')}
-          >
-            <div style={{ textAlign: 'left' }}>
-              <div
-                style={{
-                  fontFamily: 'var(--font-ui)',
-                  fontSize: '1.625rem',
-                  color: '#1a1a1a',
-                  letterSpacing: 'calc(-0.2px + 0.009em)',
-                  marginBottom: '4px',
-                }}
-              >
-                Create a new agreement
-              </div>
-              <div style={{ fontSize: '0.78125rem', color: '#3a3a3a' }}>
-                One document per company.
-              </div>
-            </div>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                background: '#dedad2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.375rem',
-                color: '#333',
-                flexShrink: 0,
-                transition: 'background 0.2s',
-              }}
-            >
-              +
-            </div>
+    <div className="flex min-h-dvh flex-col bg-dash-canvas font-dash-sans font-light text-dash-ink">
+      {/* Spaced like the landing nav, so the bar sits in the same place on both. */}
+      <header className="flex w-full items-center justify-between px-dash-gutter py-3.5">
+        {/* The landing nav's cherry mark. */}
+        <svg viewBox="23 23 81 66" width={30} height={24} role="img" aria-label="Cherrytree">
+          <path
+            d="M44 62 Q46 38 62 28 M82 62 Q84 38 100 28"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          <circle cx={38} cy={74} r={14} fill="currentColor" />
+          <circle cx={76} cy={74} r={14} fill="currentColor" />
+        </svg>
+        <nav aria-label="Main" className="flex items-center gap-1.5">
+          <button onClick={() => openUserProfile()} className={NAV_LINK}>
+            Billing
           </button>
-        )}
+          <button onClick={() => void copyShareLink()} className={NAV_LINK}>
+            {linkCopied ? 'Link copied' : 'Refer a friend'}
+          </button>
+          <span role="status" className="sr-only">
+            {linkCopied ? 'Link to Cherrytree copied' : ''}
+          </span>
+          <button
+            onClick={() => window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 })}
+            className={NAV_LINK}
+          >
+            Contact
+          </button>
+          <div className="ml-2 flex">
+            <UserButton appearance={{ elements: { avatarBox: 'w-8 h-8' } }} />
+          </div>
+        </nav>
+      </header>
+
+      {/* Fills the window below the header, content centred, so the page fits without scrolling. */}
+      <main className="mx-auto flex w-full max-w-245 flex-1 flex-col justify-center px-6 py-14 sm:px-10">
+        <div className="mb-10 animate-rise text-center">
+          <h1 className={`${CARD_HEADING} text-[clamp(36px,5vw,60px)] leading-[1.05]`}>
+            {current || projectsLoading
+              ? 'Pick up where you left off.'
+              : 'Start your cofounder agreement.'}
+          </h1>
+        </div>
+
+        <div className="mx-auto w-full max-w-200 animate-rise [animation-delay:120ms]">
+          {projectsLoading && (
+            <div role="status">
+              <span className="sr-only">Loading your agreement</span>
+              <Skeleton className="h-80 rounded-dash" />
+            </div>
+          )}
+
+          {!projectsLoading && current && (
+            <>
+              <AgreementCard project={current} onOpen={() => openProject(current)} />
+
+              {others.length > 0 && (
+                <ul
+                  aria-label="Other agreements"
+                  className="mt-6 flex flex-wrap justify-center gap-2"
+                >
+                  {others.map((project) => (
+                    <li key={project.id}>
+                      <button onClick={() => openProject(project)} className={TEXT_LINK}>
+                        {project.name || 'Untitled Project'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-6 text-center">
+                <button
+                  onClick={() => setShowPaymentModal(true)}
+                  className="text-[13px] text-dash-muted transition-colors hover:text-dash-ink"
+                >
+                  + Start another agreement
+                </button>
+              </div>
+            </>
+          )}
+
+          {!projectsLoading && !current && (
+            <Card label="New agreement">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className={`${CARD_HEADING} text-[clamp(24px,2.2vw,30px)]`}>New agreement</h2>
+                  <p className="mt-1 text-[13px] text-dash-muted">
+                    The Advisor interviews you, then drafts the agreement for you to review.
+                  </p>
+                </div>
+                <ArrowButton onClick={() => setShowPaymentModal(true)}>
+                  Create agreement
+                </ArrowButton>
+              </div>
+            </Card>
+          )}
+        </div>
       </main>
 
       {showPaymentModal && <PaymentModal onClose={() => setShowPaymentModal(false)} />}
