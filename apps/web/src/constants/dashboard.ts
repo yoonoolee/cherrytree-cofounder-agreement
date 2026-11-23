@@ -9,24 +9,23 @@ export const AGREEMENT_STEPS = ['Interview', 'Draft', 'Review', 'Finalize'] as c
 export interface AgreementStage {
   /** Index into `AGREEMENT_STEPS`. */
   step: number;
-  /** Where things stand, in a few words, beside the edited time. */
-  status: string;
-  action: string;
+  /** Said beside the edit time only when the bar can't say it: a draft that failed. */
+  note?: string;
 }
 
 /** Where a project stands, from its draft status (null: the Advisor interview is still open). */
 export function agreementStage(draftStatus: DraftStatus | null): AgreementStage {
   switch (draftStatus) {
     case null:
-      return { step: 0, status: 'Interview', action: 'Continue' };
+      return { step: 0 };
     case 'queued':
     case 'drafting':
     case 'reviewing':
-      return { step: 1, status: 'Drafting', action: 'View progress' };
+      return { step: 1 };
     case 'failed':
-      return { step: 1, status: "Draft didn't finish", action: 'Open' };
+      return { step: 1, note: "Draft didn't finish" };
     case 'ready':
-      return { step: 2, status: 'Ready to review', action: 'Open draft' };
+      return { step: 2 };
   }
 }
 

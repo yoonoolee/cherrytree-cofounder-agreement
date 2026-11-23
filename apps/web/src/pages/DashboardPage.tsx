@@ -26,7 +26,6 @@ import { useProjects, type ProjectWithId } from '../hooks/useProjects.ts';
 /** The landing nav's links. */
 const NAV_LINK =
   'px-[11px] pt-2.5 pb-1.5 text-[15px] tracking-[0.01em] text-dash-muted transition-colors hover:text-dash-ink';
-const TEXT_LINK = 'px-3.5 py-1.5 text-[13px] text-dash-body transition-colors hover:text-dash-ink';
 const CARD_HEADING = 'font-dash-serif leading-[1.1] font-normal tracking-[0.01em]';
 
 /** The one card on the page: the landing page's white card (9px corners, hairline border, soft lift). */
@@ -50,7 +49,7 @@ function Card({
 }
 
 /**
- * The project being worked on: a tinted band with its name and status (like the landing page's
+ * The project being worked on: a grainy grey band (the landing pricing panel) with its name and when it was last edited (like the landing page's
  * bento tiles), where it stands as a segmented bar, and the one next step.
  */
 function AgreementCard({ project, onOpen }: { project: ProjectWithId; onOpen: () => void }) {
@@ -60,7 +59,7 @@ function AgreementCard({ project, onOpen }: { project: ProjectWithId; onOpen: ()
   const nextSection = useNextSection(project.id, stage.step === 0);
   return (
     <Card label={name} className="p-2">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 rounded-dash-inner bg-dash-surface px-7 pt-16 pb-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 dash-panel rounded-dash-inner px-7 pt-16 pb-6">
         <div>
           <h2 className={`${CARD_HEADING} text-[clamp(30px,3vw,40px)]`}>{name}</h2>
           {nextSection && (
@@ -68,7 +67,8 @@ function AgreementCard({ project, onOpen }: { project: ProjectWithId; onOpen: ()
           )}
         </div>
         <p className="text-[13px] text-dash-muted">
-          {stage.status} · <span>{editedLabel(project)}</span>
+          {stage.note && `${stage.note} · `}
+          {editedLabel(project)}
         </p>
       </div>
 
@@ -96,7 +96,7 @@ function AgreementCard({ project, onOpen }: { project: ProjectWithId; onOpen: ()
         </ol>
 
         <div className="mt-8">
-          <ArrowButton onClick={onOpen}>{stage.action}</ArrowButton>
+          <ArrowButton onClick={onOpen}>Continue</ArrowButton>
         </div>
       </div>
     </Card>
@@ -135,8 +135,8 @@ function DashboardPage() {
 
   const { projects, loading } = useProjects(currentUser, userMemberships, orgsLoaded, authLoading);
   const projectsLoading = authLoading || loading;
-  // Projects come most recently opened first: the first is the one to continue.
-  const [current, ...others] = projects;
+  // Projects come most recently opened first.
+  const current = projects[0];
   const openProject = (project: ProjectWithId) => void navigate(`/projects/${project.id}`);
 
   if (authFailed) {
@@ -205,22 +205,16 @@ function DashboardPage() {
 
           {!projectsLoading && current && (
             <>
-              <AgreementCard project={current} onOpen={() => openProject(current)} />
-
-              {others.length > 0 && (
-                <ul
-                  aria-label="Other agreements"
-                  className="mt-6 flex flex-wrap justify-center gap-2"
-                >
-                  {others.map((project) => (
-                    <li key={project.id}>
-                      <button onClick={() => openProject(project)} className={TEXT_LINK}>
-                        {project.name || 'Untitled Project'}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* Every agreement gets its card, most recently opened first. */}
+              <div className="flex flex-col gap-4">
+                {projects.map((project) => (
+                  <AgreementCard
+                    key={project.id}
+                    project={project}
+                    onOpen={() => openProject(project)}
+                  />
+                ))}
+              </div>
 
               <div className="mt-6 text-center">
                 <button

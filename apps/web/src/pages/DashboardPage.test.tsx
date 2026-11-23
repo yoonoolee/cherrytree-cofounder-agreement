@@ -202,9 +202,8 @@ describe('DashboardPage', () => {
       const card = hero('Acme');
       expect(card.getByRole('heading', { name: 'Acme' })).toBeVisible();
       expect(card.getByText('Interview').closest('li')).toHaveAttribute('aria-current', 'step');
-      expect(card.getByText('Edited 3h ago').parentElement).toHaveTextContent(
-        'Interview · Edited 3h ago',
-      );
+      // The bar shows the step, so the band gives only the edit time.
+      expect(card.getByText('Edited 3h ago')).toHaveTextContent(/^Edited 3h ago$/);
     });
 
     it('falls back to "Untitled Project" and to createdAt', () => {
@@ -223,22 +222,19 @@ describe('DashboardPage', () => {
     });
 
     it.each([
-      ['queued', 'Draft', 'View progress', 'Drafting'],
-      ['drafting', 'Draft', 'View progress', 'Drafting'],
-      ['reviewing', 'Draft', 'View progress', 'Drafting'],
-      ['failed', 'Draft', 'Open', "Draft didn't finish"],
-      ['ready', 'Review', 'Open draft', 'Ready to review'],
-    ] as const)(
-      'marks a %s draft at the %s step with "%s"',
-      (draftStatus, step, action, status) => {
-        mocks.projects = { projects: [project({ draftStatus })], loading: false };
-        renderDashboard();
-        const card = hero('Acme');
-        expect(card.getByText(step).closest('li')).toHaveAttribute('aria-current', 'step');
-        expect(card.getByRole('button', { name: action })).toBeVisible();
-        expect(card.getByText(new RegExp(`^${status} ·`))).toBeVisible();
-      },
-    );
+      ['queued', 'Draft', null],
+      ['drafting', 'Draft', null],
+      ['reviewing', 'Draft', null],
+      ['failed', 'Draft', "Draft didn't finish"],
+      ['ready', 'Review', null],
+    ] as const)('marks a %s draft at the %s step', (draftStatus, step, note) => {
+      mocks.projects = { projects: [project({ draftStatus })], loading: false };
+      renderDashboard();
+      const card = hero('Acme');
+      expect(card.getByText(step).closest('li')).toHaveAttribute('aria-current', 'step');
+      expect(card.getByRole('button', { name: 'Continue' })).toBeVisible();
+      expect(card.getByText(/Edited/)).toHaveTextContent(note ? `${note} · Edited` : /^Edited/);
+    });
 
     it('names the next interview section under the name, and reads it only during the interview', () => {
       mocks.nextSection.mockReturnValue('Equity vesting');
@@ -263,22 +259,21 @@ describe('DashboardPage', () => {
       expect(path()).toBe('/projects/org_42');
     });
 
-    it('lists other agreements below it, each opening its project', () => {
+    it('stacks a card per agreement, most recent first, each opening its project', () => {
       mocks.projects = {
-        projects: [project({ id: 'org_1', name: 'Acme' }), project({ id: 'org_2', name: 'Beta' })],
+        projects: [
+          project({ id: 'org_1', name: 'Acme' }),
+          project({ id: 'org_2', name: 'Beta', draftStatus: 'ready' }),
+        ],
         loading: false,
       };
       renderDashboard();
-      const others = within(screen.getByRole('list', { name: 'Other agreements' }));
-      expect(others.queryByText('Acme')).toBeNull();
-      fireEvent.click(others.getByRole('button', { name: /Beta/ }));
+      expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+        'Acme',
+        'Beta',
+      ]);
+      fireEvent.click(hero('Beta').getByRole('button', { name: 'Continue' }));
       expect(path()).toBe('/projects/org_2');
-    });
-
-    it('hides the other agreements list when there is only one', () => {
-      mocks.projects = { projects: [project()], loading: false };
-      renderDashboard();
-      expect(screen.queryByRole('list', { name: 'Other agreements' })).toBeNull();
     });
 
     it('starts another agreement through the payment modal', () => {
