@@ -64,7 +64,6 @@ def advisor_json(
     followup_id: str | None = None,
     *,
     question: str | None = None,
-    context: str | None = None,
     type: str | None = None,
     answer: str | None = None,
 ) -> str:
@@ -76,7 +75,6 @@ def advisor_json(
             "message": {
                 "type": type,
                 "question": question,
-                "context": context,
                 "followupId": followup_id,
                 "answer": answer,
                 "sources": [],
@@ -93,7 +91,6 @@ def _update(op: str, item_id: str, **fields: Any) -> dict[str, Any]:
     empty = {
         "section": None,
         "text": None,
-        "context": None,
         "highlight": None,
         "status": None,
         "answer": None,
@@ -102,12 +99,9 @@ def _update(op: str, item_id: str, **fields: Any) -> dict[str, Any]:
 
 
 def followup_update(
-    followup_id: str,
-    highlight: str | None,
-    text: str = "Tell me more?",
-    context: str | None = None,
+    followup_id: str, highlight: str | None, text: str = "Tell me more?"
 ) -> dict[str, Any]:
-    return _update("add_followup", followup_id, highlight=highlight, text=text, context=context)
+    return _update("add_followup", followup_id, highlight=highlight, text=text)
 
 
 def item_update(item_id: str, section: str, text: str) -> dict[str, Any]:

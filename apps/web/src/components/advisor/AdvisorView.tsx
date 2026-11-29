@@ -24,7 +24,7 @@ import { env } from '../../lib/env.ts';
 import {
   advisorProgress,
   advisorView,
-  findFollowup,
+  followupText,
   numberHighlights,
 } from '../../utils/advisorScreen.ts';
 
@@ -37,8 +37,9 @@ const redKey = (turn: number, { followupId }: { followupId: string }) =>
   `red:${turn}:${followupId}`;
 
 /**
- * Runs `update` as a view transition where the browser supports it: by default the first reply
- * slides up into the thread; `next-screen` (index.css) slides the screen out to the left.
+ * Runs `update` as a view transition where the browser supports it: by default a sent reply slides
+ * up into the thread (the first from AskView, a follow-up's from the bottom box); `next-screen`
+ * (index.css) slides the screen out to the left.
  */
 function withViewTransition(update: () => void, type?: 'next-screen') {
   if (typeof document.startViewTransition !== 'function') {
@@ -142,7 +143,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
     const sent = send(screen.id, reply.trim(), state.turnCount);
     void sent.then((ok) => ok && setReply(''));
   };
-  const submitFirstReply = () => withViewTransition(submit);
+  const submitWithTransition = () => withViewTransition(submit);
 
   const last = screen.turns.at(-1);
   let box: BottomBoxContent | null = null;
@@ -160,16 +161,14 @@ function AdvisorView({ projectId }: { projectId: string }) {
         }, 'next-screen'),
     };
   } else if (last?.message.followupId) {
-    const followup = findFollowup(state, last.message.followupId);
     box = {
       kind: 'followup',
       message: last.message,
-      question: followup?.text ?? null,
-      context: followup?.context ?? null,
+      question: followupText(state, last.message.followupId),
       number: numberOf(last.message.followupId),
       value: reply,
       onChange: setReply,
-      onSubmit: submit,
+      onSubmit: submitWithTransition,
     };
   }
 
@@ -203,10 +202,9 @@ function AdvisorView({ projectId }: { projectId: string }) {
         <>
           <AskView
             question={screen.question}
-            context={screen.context ?? null}
             value={reply}
             onChange={setReply}
-            onSubmit={submitFirstReply}
+            onSubmit={submitWithTransition}
           />
           {errorAlert}
         </>

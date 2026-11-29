@@ -1,11 +1,11 @@
-import { useRef, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import type { AdvisorMessage, AdvisorState, Highlight } from '@cherrytree/shared';
 
 import AdvisorText from './AdvisorText.tsx';
 import MarkedText, { NumberTag } from './MarkedText.tsx';
 import { ADVISOR_COPY } from '../../constants/advisor.ts';
 import {
-  findFollowup,
+  followupText,
   marksFor,
   type AdvisorScreen,
   type NumberedHighlight,
@@ -47,22 +47,41 @@ const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] tracking-[-0.006em] sm:text-
 /** Every block in the thread (question, answers, follow-ups, replies) is this far apart. */
 const GAP = 'flex flex-col gap-6';
 
+/**
+ * Where the latest exchange stops below the top of the screen: one gap, so the exchange before it
+ * ends right at the edge and none of it shows.
+ */
+const LATEST_TOP = 'scroll-mt-6';
+
 /** What the Advisor said and asked before the reply below it, moved up from the bottom box. */
 function AnsweredQuestion({
   message,
   text,
-  number,
+  highlight,
+  arriving,
 }: {
   message: AdvisorMessage;
   text: string | null;
-  number: number | undefined;
+  /** The numbered highlight the follow-up asks about; its number is green once it is settled. */
+  highlight: NumberedHighlight | undefined;
+  /** Just answered: the answer and question rise into place from the bottom box (BottomBox). */
+  arriving: boolean;
 }) {
   return (
     <>
-      {message.answer && <AdvisorText text={message.answer} className={ADVISOR_TEXT} />}
+      {message.answer && (
+        <AdvisorText
+          text={message.answer}
+          className={ADVISOR_TEXT}
+          style={arriving ? { viewTransitionName: 'advisor-followup-answer' } : undefined}
+        />
+      )}
       {text && (
-        <div className={`flex items-start ${ADVISOR_TEXT}`}>
-          {number !== undefined && <NumberTag number={number} large />}
+        <div
+          className={`flex items-start ${ADVISOR_TEXT}`}
+          style={arriving ? { viewTransitionName: 'advisor-followup' } : undefined}
+        >
+          {highlight && <NumberTag number={highlight.number} kept={!highlight.open} large />}
           <AdvisorText text={text} />
         </div>
       )}
@@ -86,6 +105,9 @@ function ScreenThread({
   children,
 }: ScreenThreadProps) {
   const threadRef = useRef<HTMLDivElement>(null);
+  const latestRef = useRef<HTMLElement>(null);
+  const spacerRef = useRef<HTMLDivElement>(null);
+  const shownIndex = useRef<number | null>(null);
 
   // The turn sweeping in shows only the green highlights let through so far.
   const exchangeOf = (index: number, text: string, greenHighlights: readonly Highlight[]) => {
@@ -107,6 +129,45 @@ function ScreenThread({
       answers: screen.turns.at(-1)?.message ?? null,
     });
   }
+
+  // Like a chat: each new exchange after the first slides up to the top of the screen, and the
+  // earlier ones stay above it. Opening a screen jumps to its latest exchange.
+  const latest = exchanges.length > 1 ? (exchanges.at(-1)?.index ?? null) : null;
+  // Room under the latest exchange, so the bottom of the page brings it exactly to the top: the
+  // spacer adds what the page below the thread (its padding and the bottom box) doesn't fill.
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    const section = latestRef.current;
+    const spacer = spacerRef.current;
+    const main = thread?.closest('main');
+    if (!thread || !section || !spacer || !main) return;
+    const fit = () => {
+      const pageEnd = document.documentElement.scrollHeight - window.scrollY;
+      const belowThread =
+        pageEnd -
+        main.getBoundingClientRect().bottom +
+        parseFloat(getComputedStyle(main).paddingBottom);
+      const contentEnd = thread.getBoundingClientRect().bottom - spacer.offsetHeight + belowThread;
+      const top =
+        section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop);
+      spacer.style.height = `${Math.max(0, top + window.innerHeight - contentEnd)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  });
+  // A layout effect, so a view transition (AdvisorView) captures the page already scrolled; the
+  // transition then carries the exchange up. Without one the page glides there itself.
+  useLayoutEffect(() => {
+    if (latest === null || latest === shownIndex.current) return;
+    const opening = shownIndex.current === null;
+    shownIndex.current = latest;
+    const glide =
+      !opening &&
+      typeof document.startViewTransition !== 'function' &&
+      !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    latestRef.current?.scrollIntoView({ block: 'start', behavior: glide ? 'smooth' : 'instant' });
+  }, [latest]);
 
   const onMouseUp = () => {
     const selection = window.getSelection();
@@ -142,25 +203,40 @@ function ScreenThread({
         text={screen.question}
         heading="h1"
         className="text-[1.5rem] leading-[1.1] tracking-[-0.006em] sm:text-[1.875rem]"
-        style={{ viewTransitionName: 'advisor-question' }}
+        style={latest === null ? { viewTransitionName: 'advisor-question' } : undefined}
       />
       <div onMouseUp={onMouseUp} onMouseMove={onMouseMove} className={GAP}>
         {exchanges.map((exchange, i) => {
           const asked = exchange.answers?.followupId ?? null;
           const number = asked ? numberOf(asked) : undefined;
+          const highlight = numbered.find((h) => h.number === number);
+          const isLatest = exchange.index === latest;
+          // The reply just sent; the first one on a screen arrives from AskView instead.
+          const arriving = isLatest && exchange.index === live?.index;
           return (
-            <section key={exchange.index} className={GAP}>
+            <section
+              key={exchange.index}
+              ref={isLatest ? latestRef : undefined}
+              className={`${GAP} ${LATEST_TOP}`}
+            >
               {exchange.answers && (
                 <AnsweredQuestion
                   message={exchange.answers}
-                  text={asked ? (findFollowup(state, asked)?.text ?? null) : null}
-                  number={number}
+                  text={asked ? followupText(state, asked) : null}
+                  highlight={highlight}
+                  arriving={arriving}
                 />
               )}
               <p
                 data-reply
                 className="text-[1.1875rem] leading-[1.65] whitespace-pre-line"
-                style={i === 0 ? { viewTransitionName: 'advisor-reply' } : undefined}
+                style={
+                  arriving
+                    ? { viewTransitionName: 'advisor-followup-reply' }
+                    : i === 0 && latest === null
+                      ? { viewTransitionName: 'advisor-reply' }
+                      : undefined
+                }
               >
                 <MarkedText
                   text={exchange.reply}
@@ -176,6 +252,7 @@ function ScreenThread({
           );
         })}
       </div>
+      {latest !== null && <div ref={spacerRef} aria-hidden="true" />}
       {children ?? (
         <span
           ref={hintRef}

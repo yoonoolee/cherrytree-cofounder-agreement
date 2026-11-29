@@ -12,8 +12,8 @@ ADVISOR = AgentConfig(
     prompt_file="advisor.md",
     prompt_appendix=render_guides(),
     model=ModelSettings(model="claude-opus-5-5", effort="medium"),
+    # Green highlights are off for now (TODO.md): `add_green_highlights` is registered, not offered.
     tools=(
-        "add_green_highlights",
         "update_checklist",
         "read_project",
         "search_rag",

@@ -1,6 +1,9 @@
 import { markSegments, type Mark } from '../../utils/highlights.ts';
 
-/** Each highlight's color is a background image, so it can fill in from the left. */
+/**
+ * Each highlight's color is a background image, so it can fill in from the left; the `<mark>`'s own
+ * background color (the browser's yellow) stays transparent behind it.
+ */
 const MARK_CLASS = {
   kept: 'from-kept to-kept',
   resolved: 'from-kept to-kept',
@@ -8,8 +11,8 @@ const MARK_CLASS = {
 } as const;
 
 /**
- * A follow-up's number. Inside a highlight it takes the highlight's color (green once settled);
- * beside the follow-up question it is `large` and keeps the follow-up color.
+ * A follow-up's number, inside its highlight and `large` beside the follow-up question: red while
+ * the follow-up is open, green (`kept`) once it is settled.
  */
 export function NumberTag({
   number,
@@ -43,7 +46,7 @@ function MarkedText({ text, marks }: { text: string; marks: readonly Mark[] }) {
     segment.mark ? (
       <mark
         key={i}
-        className={`rounded-[2px] bg-linear-to-r bg-left bg-no-repeat px-1 py-0.5 text-inherit box-decoration-clone ${MARK_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
+        className={`rounded-[2px] bg-transparent bg-linear-to-r bg-left bg-no-repeat px-1 py-0.5 text-inherit box-decoration-clone ${MARK_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
       >
         {segment.tagged && segment.mark.number !== undefined && (
           <NumberTag

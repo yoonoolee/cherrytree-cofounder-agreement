@@ -2,7 +2,7 @@ import type { AgentErrorCode } from '../lib/agent.ts';
 
 /** The bottom box once a screen is covered; the button opens the next screen. */
 export const ADVISOR_MOVE_ON = {
-  text: "That's all we need here. Click Next to continue.",
+  text: "That's all we need here.",
   button: 'Next',
 };
 

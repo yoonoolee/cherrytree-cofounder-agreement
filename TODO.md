@@ -54,7 +54,7 @@ Anyone with Firebase CLI auth can run `firebase deploy --project cherrytree-cofo
 
 ### Prerender the marketing pages
 
-Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/attorney`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
+Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
 
 ---
 
@@ -93,7 +93,8 @@ Each file already has small, made-up sample data in its real format, so everythi
 - [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 - [ ] Dashboard card progress is fixed at 0% (`PROJECT_PROGRESS_PERCENT`, `apps/web/src/pages/DashboardPage.tsx`). Derive it from the agent conversation.
 - [ ] Pro upgrade entry point in the agent UI: a Starter → Pro upgrade with the Pro waitlist form (`ProWaitlistForm`, today only in `PaymentModal`).
-- [ ] Marketing copy still describes the survey and inviting cofounders as collaborators (`LandingPage`, `PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
+- [ ] **Green highlights are turned off:** the Advisor no longer offers `add_green_highlights` (`advisor/config.py`) and its step is out of `prompts/advisor.md`; the tool, the `green_highlight` stream event, `greenHighlights` on turns and the UI that sweeps them in are all still there. Decide whether to bring them back (add the tool back and restore the prompt step) or remove them completely.
+- [ ] Marketing copy still describes the survey, the equity calculator and inviting cofounders as collaborators (`PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
 
 ---
 
