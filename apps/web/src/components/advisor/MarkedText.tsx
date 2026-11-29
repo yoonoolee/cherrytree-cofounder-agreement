@@ -37,13 +37,16 @@ export function NumberTag({
   );
 }
 
-/** A reply with the Advisor's highlights: green for facts, numbered red for open follow-ups. */
+/**
+ * A reply with the Advisor's highlights: green for facts, numbered red for open follow-ups. The color
+ * is a background image, so it can sweep in; `bg-transparent` hides the browser's yellow under it.
+ */
 function MarkedText({ text, marks }: { text: string; marks: readonly Mark[] }) {
   return markSegments(text, marks).map((segment, i) =>
     segment.mark ? (
       <mark
         key={i}
-        className={`rounded-[2px] bg-linear-to-r bg-left bg-no-repeat px-1 py-0.5 text-inherit box-decoration-clone ${MARK_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
+        className={`rounded-[2px] bg-transparent bg-linear-to-r bg-left bg-no-repeat px-1 py-0.5 text-inherit box-decoration-clone ${MARK_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
       >
         {segment.tagged && segment.mark.number !== undefined && (
           <NumberTag

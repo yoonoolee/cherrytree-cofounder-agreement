@@ -156,6 +156,8 @@ describe('AdvisorView', () => {
     sendReply(REPLY);
 
     await waitFor(() => expect(markText('Oakland')[0]).toHaveClass('from-kept', 'animate-sweep'));
+    // Or the browser's yellow <mark> background shows while the color sweeps in.
+    expect(markText('Oakland')[0]).toHaveClass('bg-transparent');
     // The second highlight arrived with the first; it sweeps in a moment later, then the answer.
     expect(redMark('in 2023')).toEqual([]);
     expect(screen.queryByText('Nice.')).toBeNull();
