@@ -33,9 +33,11 @@
   --color-ink-faint: #9a958c;
   --color-line: #e3dfd8;
   --color-wash: #f3efe8;
-  --color-desk: #ebe6de;
+  --color-skeleton: #ebebeb;
+  --color-skeleton-shine: #f5f5f5;
+  --color-desk: #ebebeb;
   --color-sheet: #fffefb;
-  --color-sheet-edge: #ddd8cf;
+  --color-sheet-edge: #dcdcdc;
   --color-mark: #e7efea;
   --color-thread: #eef1f6;
   --color-accent: #4e7068;
