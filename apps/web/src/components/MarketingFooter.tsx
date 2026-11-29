@@ -1,70 +1,22 @@
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 
-import { goToDashboard } from '../utils/goToDashboard.ts';
-import BrandMark from './BrandMark.tsx';
-
+/** The footer the marketing pages' curtain scrolls up to reveal. */
 function MarketingFooter() {
-  const navigate = useNavigate();
-  const goDash = () => goToDashboard(navigate);
-
   return (
     <footer className="lp-footer">
       <div className="lp-footer-top">
-        <div className="lp-footer-brand">
-          <button
-            className="lp-footer-logo"
-            onClick={() => navigate('/')}
-            aria-label="Cherrytree home"
-          >
-            <BrandMark small />
-          </button>
-          <span className="lp-footer-copy">© 2026 Cherrytree, LLC</span>
-        </div>
-        <div className="lp-footer-cols">
-          <div className="lp-footer-col">
-            <div className="lp-footer-col-head">Product</div>
-            <ul className="lp-footer-links">
-              <li>
-                <button onClick={goDash}>Contract Creator</button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/pricing')}>Pricing</button>
-              </li>
-            </ul>
-          </div>
-          <div className="lp-footer-col">
-            <div className="lp-footer-col-head">Resources</div>
-            <ul className="lp-footer-links">
-              <li>
-                <a href="https://cherrytree.beehiiv.com/" target="_blank" rel="noopener noreferrer">
-                  Newsletter
-                </a>
-              </li>
-              <li>
-                <a href="https://app.hubble.social/timhe" target="_blank" rel="noopener noreferrer">
-                  Coaching
-                </a>
-              </li>
-              <li>
-                <button onClick={() => navigate('/attorney')}>Attorney</button>
-              </li>
-            </ul>
-          </div>
-          <div className="lp-footer-col">
-            <div className="lp-footer-col-head">Company</div>
-            <ul className="lp-footer-links">
-              <li>
-                <button onClick={() => navigate('/privacy')}>Privacy</button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/terms')}>Terms</button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/contact')}>Contact</button>
-              </li>
-            </ul>
-          </div>
-        </div>
+        <span className="lp-footer-copy">© 2026 Cherrytree</span>
+        <ul className="lp-footer-links">
+          <li>
+            <Link to="/privacy">Privacy</Link>
+          </li>
+          <li>
+            <Link to="/terms">Terms</Link>
+          </li>
+          <li>
+            <Link to="/contact">Contact</Link>
+          </li>
+        </ul>
       </div>
     </footer>
   );

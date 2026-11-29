@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <link rel="icon" href="/cherrytree-favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#ffffff" />
     <meta
       name="description"
       content="Cherrytree makes it easy to create cofounder agreements and determine equity splits."
@@ -87,11 +87,27 @@
         }
       }
     </script>
+    <!-- The blossom painting is the landing's first visual and is also on About; fetching it up front
+         means it's ready whichever page you open first. -->
+    <link rel="preload" as="image" href="/images/blossom-valley-cropped.webp" type="image/webp" />
     <link rel="manifest" href="/manifest.json" />
+    <!-- The marketing headline serif is fetched up front so it's in before the first paint;
+         otherwise the page shows a fallback serif that jumps size when the real one arrives. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/instrument-serif-wide-regular.woff2"
+      crossorigin
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- All Google fonts in one request, linked here rather than @imported from the CSS bundle, so
+         the browser finds them without waiting for the bundle first: Geist (marketing pages),
+         Inter (default sans), Instrument Serif (wordmark), IBM Plex Sans (product screens) and Outfit
+         (form fields). -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@200;400&family=Outfit:wght@200;300;400;500;600&display=swap"
       rel="stylesheet"
     />
     <script src="https://tally.so/widgets/embed.js"></script>
