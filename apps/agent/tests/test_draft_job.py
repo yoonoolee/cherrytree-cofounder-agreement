@@ -1,6 +1,7 @@
 """Starting the Drafting + Review job and running it as Cloud Tasks does, against the Firestore
 emulator, with the model, Cloud Tasks and the Plate function faked."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -11,10 +12,13 @@ from cherrytree_agent import tasks
 from cherrytree_agent.contracts.models import DraftBlock, DraftFix, DraftThreadAnchor
 from cherrytree_agent.drafting import start
 from cherrytree_agent.drafting.job import DRAFT_JOB_MAX_ATTEMPTS
-from cherrytree_agent.firebase import advisor_state_ref, draft_ref, project_ref
+from cherrytree_agent.drafting.reopen import REOPENED_QUESTION
+from cherrytree_agent.firebase import advisor_state_ref, draft_ref, get_db, project_ref
 from cherrytree_agent.main import app, get_draft_document
+from cherrytree_agent.rate_limit import AGENT_RUNS_PER_WINDOW
 from cherrytree_agent.settings import get_settings
 from tests.helpers import (
+    ADMIN,
     PROJECT_ID,
     FakeModel,
     advisor_json,
@@ -26,6 +30,8 @@ from tests.helpers import (
 )
 
 DRAFT = f"/v1/projects/{PROJECT_ID}/draft"
+REOPEN_INTERVIEW = f"/v1/projects/{PROJECT_ID}/advisor/reopen"
+REOPEN_DRAFT = f"/v1/projects/{PROJECT_ID}/draft/reopen"
 TASK = "/v1/tasks/draft"
 SESSION = f"/v1/projects/{PROJECT_ID}/advisor/session"
 TASK_HEADERS = {"Authorization": "Bearer cloud-tasks"}
@@ -64,7 +70,7 @@ def fake_cloud_tasks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Queued project ids; OIDC tokens `cloud-tasks` (the tasks account) and `other`."""
     queued: list[str] = []
 
-    async def enqueue(project_id: str) -> None:
+    async def enqueue(project_id: str, started_at: datetime) -> None:
         queued.append(project_id)
 
     def verify(token: str, request: object, audience: str) -> dict[str, Any]:
@@ -103,11 +109,19 @@ async def draft_status(db: AsyncClient) -> str | None:
     return ((await project_ref(db, PROJECT_ID).get()).to_dict() or {})["draftStatus"]
 
 
-async def run_task(client: httpx.AsyncClient, retry_count: int = 0) -> httpx.Response:
+async def started_at(db: AsyncClient) -> datetime:
+    return ((await project_ref(db, PROJECT_ID).get()).to_dict() or {})["draftStartedAt"]
+
+
+async def run_task(
+    client: httpx.AsyncClient, retry_count: int = 0, job: datetime | None = None
+) -> httpx.Response:
+    """Delivers the task of `job`, by default the project's current one."""
+    job = job or await started_at(get_db())
     return await client.post(
         TASK,
         headers={**TASK_HEADERS, "X-CloudTasks-TaskRetryCount": str(retry_count)},
-        json={"projectId": PROJECT_ID},
+        json={"projectId": PROJECT_ID, "startedAt": job.isoformat()},
     )
 
 
@@ -173,7 +187,7 @@ async def test_can_start_again_after_a_failure(
 async def test_a_task_that_cannot_be_queued_leaves_the_job_failed(
     client: httpx.AsyncClient, db: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def unavailable(project_id: str) -> None:
+    async def unavailable(project_id: str, started_at: datetime) -> None:
         raise RuntimeError("Cloud Tasks is down")
 
     monkeypatch.setattr(start, "enqueue_draft_job", unavailable)
@@ -215,7 +229,11 @@ async def test_the_worker_accepts_only_cloud_tasks(
     client: httpx.AsyncClient, db: AsyncClient, request_headers: dict[str, str]
 ) -> None:
     await project_ref(db, PROJECT_ID).update({"draftStatus": "queued"})
-    response = await client.post(TASK, headers=request_headers, json={"projectId": PROJECT_ID})
+    response = await client.post(
+        TASK,
+        headers=request_headers,
+        json={"projectId": PROJECT_ID, "startedAt": datetime.now(UTC).isoformat()},
+    )
     assert response.status_code == 401
     assert await draft_status(db) == "queued"
 
@@ -312,3 +330,183 @@ async def test_a_refusal_fails_the_job_without_retrying(
     response = await run_task(client)
     assert response.status_code == 204
     assert await draft_status(db) == "failed"
+
+
+# ---------------------------------------------------------------------------
+# Going back
+# ---------------------------------------------------------------------------
+
+
+async def advisor_state(db: AsyncClient) -> dict[str, Any]:
+    return (await advisor_state_ref(db, PROJECT_ID).get()).to_dict() or {}
+
+
+async def saved_draft(db: AsyncClient) -> dict[str, Any]:
+    return (await draft_ref(db, PROJECT_ID).get()).to_dict() or {}
+
+
+async def write_draft(client: httpx.AsyncClient, db: AsyncClient) -> None:
+    await finish_interview(client, db)
+    await client.post(DRAFT, headers=headers())
+    use_model(drafting_then_review())
+    await run_task(client)
+    assert await draft_status(db) == "ready"
+
+
+@pytest.mark.parametrize("status", ["queued", "drafting", "reviewing", "failed"])
+async def test_going_back_cancels_the_job_and_reopens_the_interview(
+    client: httpx.AsyncClient, db: AsyncClient, status: str
+) -> None:
+    await finish_interview(client, db)
+    await client.post(DRAFT, headers=headers())
+    await project_ref(db, PROJECT_ID).update({"draftStatus": status})
+
+    response = await client.post(REOPEN_INTERVIEW, headers=headers())
+    assert response.status_code == 204
+    assert await draft_status(db) is None
+    state = await advisor_state(db)
+    assert state["complete"] is False
+    assert [s["question"] for s in state["screens"]][1:] == [REOPENED_QUESTION]
+
+    # Again (a double click) changes nothing.
+    assert (await client.post(REOPEN_INTERVIEW, headers=headers())).status_code == 204
+    assert await advisor_state(db) == state
+
+
+async def test_an_interview_ended_early_continues_on_its_last_screen(
+    client: httpx.AsyncClient, db: AsyncClient
+) -> None:
+    await client.post(SESSION, headers=headers())
+    before = await advisor_state(db)
+    await advisor_state_ref(db, PROJECT_ID).update({"complete": True})
+    assert (await client.post(REOPEN_INTERVIEW, headers=headers())).status_code == 204
+    after = await advisor_state(db)
+    assert after["complete"] is False
+    assert after["screens"] == before["screens"]
+
+
+async def test_a_reopened_interview_takes_replies_and_can_end_again(
+    client: httpx.AsyncClient, db: AsyncClient
+) -> None:
+    await finish_interview(client, db)
+    await client.post(REOPEN_INTERVIEW, headers=headers())
+    use_model(FakeModel(message(text(advisor_json()))))
+    response = await client.post(
+        f"/v1/projects/{PROJECT_ID}/advisor/turns",
+        headers=headers(),
+        json={"reply": "Nothing after all", "expectedTurnIndex": 0},
+    )
+    assert response.status_code == 200
+    assert (await advisor_state(db))["complete"] is True
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["cancelled", "cancelled and restarted"])
+@pytest.mark.parametrize("moment", ["drafting", "reviewing"])
+async def test_a_cancelled_job_changes_nothing(
+    client: httpx.AsyncClient,
+    db: AsyncClient,
+    documents: FakeDraftDocument,
+    moment: str,
+    restart: bool,
+) -> None:
+    await finish_interview(client, db)
+    await client.post(DRAFT, headers=headers())
+    job = await started_at(db)
+
+    async def cancel() -> None:
+        await client.post(REOPEN_INTERVIEW, headers=headers())
+        if restart:
+            await advisor_state_ref(db, PROJECT_ID).update({"complete": True})
+            assert (await client.post(DRAFT, headers=headers())).status_code == 200
+
+    steps = drafting_then_review().steps
+    steps.insert(0 if moment == "drafting" else 1, cancel)
+    model = use_model(FakeModel(*steps))
+
+    assert (await run_task(client, job=job)).status_code == 204
+    assert await draft_status(db) == ("queued" if restart else None)
+    assert await saved_draft(db) == {}
+    # Cancelled while drafting, it never pays for the review.
+    assert len(model.calls) == (1 if moment == "drafting" else 3)
+
+
+async def test_a_cancelled_jobs_last_failure_does_not_fail_the_new_job(
+    client: httpx.AsyncClient, db: AsyncClient, documents: FakeDraftDocument
+) -> None:
+    await finish_interview(client, db)
+    await client.post(DRAFT, headers=headers())
+    job = await started_at(db)
+
+    async def cancel_then_fail() -> None:
+        await client.post(REOPEN_INTERVIEW, headers=headers())
+        await advisor_state_ref(db, PROJECT_ID).update({"complete": True})
+        await client.post(DRAFT, headers=headers())
+        raise RuntimeError("model unavailable")
+
+    use_model(FakeModel(cancel_then_fail))
+    await run_task(client, retry_count=DRAFT_JOB_MAX_ATTEMPTS - 1, job=job)
+    assert await draft_status(db) == "queued"
+
+
+async def test_the_draft_is_kept_until_a_new_one_replaces_it(
+    client: httpx.AsyncClient, db: AsyncClient, documents: FakeDraftDocument
+) -> None:
+    await write_draft(client, db)
+    project = project_ref(db, PROJECT_ID)
+    old = await saved_draft(db)
+    old_threads = {s.id async for s in project.collection("threads").stream()}
+    await project.collection("edits").document("edit_old").set({"quote": "old"})
+
+    # Going back keeps it, and the user can return to it.
+    await client.post(REOPEN_INTERVIEW, headers=headers())
+    assert await draft_status(db) is None
+    assert (await client.post(REOPEN_DRAFT, headers=headers())).status_code == 204
+    assert await draft_status(db) == "ready"
+
+    # It also stays while a new one is written.
+    await client.post(REOPEN_INTERVIEW, headers=headers())
+    await advisor_state_ref(db, PROJECT_ID).update({"complete": True})
+    await client.post(DRAFT, headers=headers())
+    assert (await client.post(REOPEN_DRAFT, headers=headers())).status_code == 409
+    assert await saved_draft(db) == old
+
+    use_model(drafting_then_review())
+    await run_task(client)
+    assert await draft_status(db) == "ready"
+    assert (await saved_draft(db))["version"] == old["version"] + 1
+    threads = {s.id async for s in project.collection("threads").stream()}
+    assert len(threads) == 1
+    assert threads.isdisjoint(old_threads)
+    assert [s async for s in project.collection("edits").stream()] == []
+
+    # An editor still open on the old draft cannot save over the new one.
+    stale = await client.put(
+        DRAFT, headers=headers(), json={"content": old["content"], "version": old["version"]}
+    )
+    assert stale.status_code == 409
+
+
+async def test_there_must_be_something_to_go_back_to(
+    client: httpx.AsyncClient, db: AsyncClient
+) -> None:
+    assert (await client.post(REOPEN_INTERVIEW, headers=headers())).status_code == 409
+    assert (await client.post(REOPEN_DRAFT, headers=headers())).status_code == 409
+
+
+@pytest.mark.parametrize("path", [REOPEN_INTERVIEW, REOPEN_DRAFT])
+async def test_only_the_project_admin_can_go_back(
+    client: httpx.AsyncClient, db: AsyncClient, path: str
+) -> None:
+    await finish_interview(client, db)
+    response = await client.post(path, headers=headers(uid="user_stranger"))
+    assert response.status_code == 403
+
+
+async def test_starting_a_draft_is_rate_limited(
+    client: httpx.AsyncClient, db: AsyncClient, fake_cloud_tasks: list[str]
+) -> None:
+    await finish_interview(client, db)
+    limit = {"windowStart": datetime.now(UTC), "count": AGENT_RUNS_PER_WINDOW}
+    await db.collection("rateLimits").document(ADMIN).set(limit)
+    assert (await client.post(DRAFT, headers=headers())).status_code == 429
+    assert fake_cloud_tasks == []

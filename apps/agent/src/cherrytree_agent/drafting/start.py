@@ -1,16 +1,14 @@
 """Starting the Drafting + Review job from the browser: once the interview is finished, the project
-is marked `queued` and a task is queued. From then on the Advisor is closed."""
+is marked `queued` and a task is queued. The Advisor stays closed unless the user goes back to it
+(`reopen.py`)."""
 
 import logging
+from datetime import UTC, datetime
 
-from google.cloud.firestore import (
-    SERVER_TIMESTAMP,
-    AsyncClient,
-    AsyncTransaction,
-    async_transactional,
-)
+from google.cloud.firestore import AsyncClient, AsyncTransaction, async_transactional
 
 from cherrytree_agent.contracts.models import AdvisorState, Project
+from cherrytree_agent.drafting.job import ACTIVE, transition
 from cherrytree_agent.firebase import advisor_state_ref, project_ref, read
 from cherrytree_agent.tasks import enqueue_draft_job
 
@@ -23,6 +21,7 @@ class DraftNotStartableError(Exception):
 
 async def start_draft(db: AsyncClient, project_id: str) -> None:
     ref = project_ref(db, project_id)
+    started_at = datetime.now(UTC)
 
     @async_transactional
     async def queue(transaction: AsyncTransaction) -> None:
@@ -32,16 +31,16 @@ async def start_draft(db: AsyncClient, project_id: str) -> None:
             raise DraftNotStartableError("A draft job already started")
         if state is None or not state.complete:
             raise DraftNotStartableError("The interview is not finished")
-        transaction.update(ref, {"draftStatus": "queued", "draftStartedAt": SERVER_TIMESTAMP})
+        transaction.update(ref, {"draftStatus": "queued", "draftStartedAt": started_at})
 
     await queue(db.transaction())
     try:
-        await enqueue_draft_job(project_id)
+        await enqueue_draft_job(project_id, started_at)
     except Exception:
         # Without a task nothing would ever run the job; `failed` lets the user start it again.
         logger.exception(
             "Could not queue the draft job",
             extra={"event": "draft_job_failed", "project_id": project_id},
         )
-        await ref.update({"draftStatus": "failed"})
+        await transition(db, project_id, started_at, ACTIVE, "failed")
         raise

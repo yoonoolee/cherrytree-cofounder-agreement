@@ -77,7 +77,7 @@ export type AdvisorStreamEvent = z.infer<typeof advisorStreamEventSchema>;
 
 /**
  * `POST /v1/projects/{projectId}/draft` — starts Drafting + Review once the interview is
- * complete, and closes the Advisor. Answers right away with `queued`; the job runs in the
+ * complete, and closes the Advisor until `POST …/advisor/reopen`. Answers right away with `queued`; the job runs in the
  * background and the browser follows `Project.draftStatus`. 409 if the interview is not finished
  * or a job already started (starting again is allowed only after `failed`).
  */

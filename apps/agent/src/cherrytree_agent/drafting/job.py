@@ -3,13 +3,15 @@ turns it into the draft, Review fixes it and raises open items, and the draft an
 saved together. `Project.draftStatus` follows each step: queued → drafting → reviewing → ready,
 or failed.
 
-Every attempt starts from the beginning and saves nothing until the end. A retry, or a duplicate
-delivery, never creates a second draft: a run starts only while the job is active, and the save
-creates the draft only if none exists.
+Every attempt starts from the beginning and saves nothing until the end. A job is identified by its
+`Project.draftStartedAt`: once the user goes back to the interview, or starts another job, an older
+one changes nothing. A retry, or a duplicate delivery, never saves twice, because the first save
+ends the job. A new draft replaces the old one, its threads and its edits only when it is saved.
 """
 
 import logging
 from datetime import UTC, datetime
+from typing import TypeGuard
 
 from google.cloud.firestore import AsyncClient, AsyncTransaction, async_transactional
 from langfuse import get_client, observe, propagate_attributes
@@ -41,25 +43,41 @@ DRAFT_JOB_MAX_ATTEMPTS = 3
 `failed`, so the user can start it again."""
 
 ACTIVE: frozenset[DraftStatus] = frozenset({"queued", "drafting", "reviewing"})
+RUNNING: frozenset[DraftStatus] = frozenset({"drafting", "reviewing"})
 
 WRITE_TASK = "Write the first draft of these founders' cofounder agreement."
 
 
-async def _transition(
-    db: AsyncClient, project_id: str, allowed: frozenset[DraftStatus], to: DraftStatus
+def _is_current(
+    project: Project | None, started_at: datetime, allowed: frozenset[DraftStatus]
+) -> TypeGuard[Project]:
+    return (
+        project is not None
+        and project.draft_status in allowed
+        and project.draft_started_at == started_at
+    )
+
+
+async def transition(
+    db: AsyncClient,
+    project_id: str,
+    started_at: datetime,
+    allowed: frozenset[DraftStatus],
+    to: DraftStatus,
 ) -> bool:
-    """Sets `draftStatus` to `to` if it is one of `allowed`; returns whether it did."""
+    """Sets `draftStatus` to `to` if the job started at `started_at` is still the project's and its
+    status is one of `allowed`; returns whether it did."""
     ref = project_ref(db, project_id)
 
     @async_transactional
-    async def transition(transaction: AsyncTransaction) -> bool:
+    async def update(transaction: AsyncTransaction) -> bool:
         project = await read(ref, Project, transaction)
-        if project is None or project.draft_status not in allowed:
+        if not _is_current(project, started_at, allowed):
             return False
         transaction.update(ref, {"draftStatus": to})
         return True
 
-    return await transition(db.transaction())
+    return await update(db.transaction())
 
 
 async def _write_first_draft(
@@ -88,24 +106,40 @@ async def _write_first_draft(
 
 
 async def _save(
-    db: AsyncClient, project_id: str, content: list[DraftBlock], threads: list[NewThread]
+    db: AsyncClient,
+    project_id: str,
+    started_at: datetime,
+    content: list[DraftBlock],
+    threads: list[NewThread],
 ) -> bool:
-    """Saves the draft, its threads and `ready` together, unless a draft already exists or the job
-    is no longer active. Returns whether it saved."""
+    """Saves the draft, its threads and `ready` together, in place of any earlier draft with its
+    threads and edits, unless the job is no longer the project's. Returns whether it saved."""
     ref = project_ref(db, project_id)
     current = draft_ref(db, project_id)
 
     @async_transactional
     async def save(transaction: AsyncTransaction) -> bool:
         project = await read(ref, Project, transaction)
-        existing = await current.get(transaction=transaction)
-        if project is None or project.draft_status not in ACTIVE or existing.exists:
+        if not _is_current(project, started_at, ACTIVE):
             return False
+        replaced = await read(current, Draft, transaction)
+        outdated = [
+            snapshot.reference
+            for name in ("threads", "edits")
+            async for snapshot in ref.collection(name).stream(transaction=transaction)
+        ]
         now = datetime.now(UTC)
-        draft = Draft(template_version=TEMPLATE_VERSION, version=1, content=content, updated_at=now)
+        # Versions keep counting, so an editor still open on the replaced draft cannot save over
+        # this one.
+        version = replaced.version + 1 if replaced else 1
+        draft = Draft(
+            template_version=TEMPLATE_VERSION, version=version, content=content, updated_at=now
+        )
+        for reference in outdated:
+            transaction.delete(reference)
         texts = {block.id: node_text(block) for block in content}
         # Plate nodes exactly as Plate wrote them: no keys the models would add as defaults.
-        transaction.create(current, draft.model_dump(by_alias=True, exclude_unset=True))
+        transaction.set(current, draft.model_dump(by_alias=True, exclude_unset=True))
         for thread in threads:
             message = ThreadMessage(
                 author="agent",
@@ -135,12 +169,21 @@ async def _save(
 
 
 @observe(name="draft_job", capture_input=False, capture_output=False)
-async def _run(db: AsyncClient, project_id: str, call: CallModel, documents: DraftDocument) -> None:
+async def _run(
+    db: AsyncClient,
+    project_id: str,
+    started_at: datetime,
+    call: CallModel,
+    documents: DraftDocument,
+) -> None:
     context = await load_draft_context(db, project_id)
     markdown = await _write_first_draft(db, project_id, context, call)
+    # A cancelled job stops here instead of paying for its review.
+    if not await transition(db, project_id, started_at, RUNNING, "reviewing"):
+        logger.info("Draft job was cancelled", extra={"project_id": project_id})
+        return
     content = await documents.from_markdown(markdown)
 
-    await _transition(db, project_id, frozenset({"drafting"}), "reviewing")
     review = await review_first_draft(db, project_id, context, content, call)
     content = await documents.apply_review(
         content,
@@ -148,20 +191,28 @@ async def _run(db: AsyncClient, project_id: str, call: CallModel, documents: Dra
         [DraftThreadAnchor(thread_id=thread.id, para=thread.para) for thread in review.threads],
     )
 
-    saved = await _save(db, project_id, content, review.threads)
+    saved = await _save(db, project_id, started_at, content, review.threads)
     get_client().update_current_span(
         output={"blocks": len(content), "fixes": len(review.fixes), "threads": len(review.threads)}
     )
     if not saved:
-        logger.info("Draft job finished after another run", extra={"project_id": project_id})
+        logger.info(
+            "Draft job was cancelled, or another run finished first",
+            extra={"project_id": project_id},
+        )
 
 
 async def run_draft_job(
-    db: AsyncClient, project_id: str, attempt: int, call: CallModel, documents: DraftDocument
+    db: AsyncClient,
+    project_id: str,
+    started_at: datetime,
+    attempt: int,
+    call: CallModel,
+    documents: DraftDocument,
 ) -> bool:
     """One attempt (0-based). Returns False when Cloud Tasks should retry it."""
     log = {"project_id": project_id, "attempt": attempt + 1}
-    if not await _transition(db, project_id, ACTIVE, "drafting"):
+    if not await transition(db, project_id, started_at, ACTIVE, "drafting"):
         logger.info("Draft job has nothing to do", extra=log)
         return True
     try:
@@ -170,14 +221,14 @@ async def run_draft_job(
             metadata={"prompts": f"{DRAFTING.prompt_version},{REVIEW.prompt_version}"},
             tags=["draft_job"],
         ):
-            await _run(db, project_id, call, documents)
+            await _run(db, project_id, started_at, call, documents)
     except RefusalError as error:
         # Not retried: a refusal likely means a bug in the prompt or the inputs.
         logger.error(
             "Draft job refused",
             extra={"event": "agent_refusal", "category": error.category, **log},
         )
-        await _transition(db, project_id, ACTIVE, "failed")
+        await transition(db, project_id, started_at, ACTIVE, "failed")
         return True
     except Exception:
         final = attempt + 1 >= DRAFT_JOB_MAX_ATTEMPTS
@@ -185,6 +236,6 @@ async def run_draft_job(
             "Draft job failed", extra={"event": "draft_job_failed", "final": final, **log}
         )
         if final:
-            await _transition(db, project_id, ACTIVE, "failed")
+            await transition(db, project_id, started_at, ACTIVE, "failed")
         return final
     return True

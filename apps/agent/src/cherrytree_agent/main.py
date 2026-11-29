@@ -44,6 +44,11 @@ from cherrytree_agent.devtools.upgrade_interview import UpgradeRefusedError, upg
 from cherrytree_agent.draft.plate import DraftDocument
 from cherrytree_agent.draft.save import InvalidDraftError, StaleDraftError, save_draft
 from cherrytree_agent.drafting.job import run_draft_job
+from cherrytree_agent.drafting.reopen import (
+    NothingToReopenError,
+    reopen_draft,
+    reopen_interview,
+)
 from cherrytree_agent.drafting.start import DraftNotStartableError, start_draft
 from cherrytree_agent.editing.run import (
     DraftNotReadyError,
@@ -223,11 +228,33 @@ def create_app() -> FastAPI:
         except UpgradeRefusedError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
 
+    @app.post("/v1/projects/{project_id}/advisor/reopen", status_code=status.HTTP_204_NO_CONTENT)
+    async def advisor_reopen(
+        caller: Annotated[Caller, Depends(require_project_admin)],
+        db: Annotated[AsyncClient, Depends(get_db)],
+    ) -> None:
+        try:
+            await reopen_interview(db, caller.project_id)
+        except NothingToReopenError as error:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+
+    @app.post("/v1/projects/{project_id}/draft/reopen", status_code=status.HTTP_204_NO_CONTENT)
+    async def draft_reopen(
+        caller: Annotated[Caller, Depends(require_project_admin)],
+        db: Annotated[AsyncClient, Depends(get_db)],
+    ) -> None:
+        try:
+            await reopen_draft(db, caller.project_id)
+        except NothingToReopenError as error:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+
     @app.post("/v1/projects/{project_id}/draft")
     async def draft(
         caller: Annotated[Caller, Depends(require_project_admin)],
         db: Annotated[AsyncClient, Depends(get_db)],
     ) -> StartDraftResponse:
+        # A job can be cancelled and started again, so starting one counts toward the limit.
+        await _count_run(db, caller)
         try:
             await start_draft(db, caller.project_id)
         except DraftNotStartableError as error:
@@ -340,7 +367,9 @@ def create_app() -> FastAPI:
     ) -> None:
         """Called only by Cloud Tasks. A non-2xx answer makes Cloud Tasks retry the attempt."""
         try:
-            succeeded = await run_draft_job(db, task.project_id, retry_count, call, documents)
+            succeeded = await run_draft_job(
+                db, task.project_id, task.started_at, retry_count, call, documents
+            )
         finally:
             await flush_traces()
         if not succeeded:
