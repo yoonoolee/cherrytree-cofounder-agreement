@@ -314,7 +314,7 @@ function DraftEditor({
       </header>
 
       {save.status === 'stale' && (
-        <p role="alert" className="flex-none bg-needs/30 px-8 py-2 text-center text-[0.8125rem]">
+        <p role="alert" className="flex-none bg-notice/30 px-8 py-2 text-center text-[0.8125rem]">
           {EDITOR_COPY.staleBody}
         </p>
       )}

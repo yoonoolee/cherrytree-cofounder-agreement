@@ -41,10 +41,12 @@
   --color-mark: #e7efea;
   --color-thread: #eef1f6;
   --color-accent: #4e7068;
-  --color-kept: #bfd6c6;
+  /* The landing page's sage and blossom pink: the Advisor's highlights. */
+  --color-kept: #c6d0c1;
   --color-kept-ink: #3d5e52;
-  --color-needs: #efc3a8;
-  --color-needs-ink: #c85a32;
+  --color-needs: #e4d4d1;
+  --color-needs-ink: #8f4a4a;
+  --color-notice: #efc3a8;
   --color-danger: #a8402f;
 
   /* Dashboard: the landing page's type (Geist text, Instrument Serif Wide headings) on a white page. */
