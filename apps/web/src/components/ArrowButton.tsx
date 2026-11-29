@@ -2,19 +2,25 @@ import type { ButtonHTMLAttributes } from 'react';
 
 const EASE = 'duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]';
 
+const LOOKS = {
+  dash: 'bg-dash-accent px-3.5 py-[11px] text-[16px] font-thin tracking-[0.04em]',
+  ink: 'bg-ink px-6 py-2.5 text-[0.84375rem]',
+};
+
+type ArrowButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** Color and size. `dash`: the dashboard's. `ink`: the interview's. */
+  look?: keyof typeof LOOKS;
+};
+
 /**
- * The landing page's dark pill button: on hover it dims a touch and lengthens as an arrow slides in
- * from past its right edge; pressing shrinks it slightly. With reduced motion the arrow stays out.
+ * A dark pill button: on hover it dims a touch and lengthens as an arrow slides in from past its right
+ * edge; pressing shrinks it slightly. With reduced motion the arrow stays out.
  */
-function ArrowButton({
-  children,
-  className = '',
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+function ArrowButton({ children, className = '', look = 'dash', ...props }: ArrowButtonProps) {
   return (
     <button
       {...props}
-      className={`group inline-flex items-center justify-center overflow-hidden rounded-full bg-dash-accent px-3.5 py-[11px] text-[16px] font-thin tracking-[0.04em] whitespace-nowrap text-white transition-[opacity,transform] ${EASE} hover:opacity-90 active:scale-[0.98] ${className}`}
+      className={`group inline-flex items-center justify-center overflow-hidden rounded-full ${LOOKS[look]} whitespace-nowrap text-white transition-[opacity,transform] ${EASE} hover:opacity-90 active:scale-[0.98] ${className}`}
     >
       <span className="block">{children}</span>
       <span

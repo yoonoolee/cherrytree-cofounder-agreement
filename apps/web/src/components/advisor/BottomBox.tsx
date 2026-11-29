@@ -3,6 +3,7 @@ import { ADVISOR_REPLY_MAX_LENGTH, type AdvisorMessage } from '@cherrytree/share
 
 import { NumberTag } from './MarkedText.tsx';
 import SourceLinks from './SourceLinks.tsx';
+import ArrowButton from '../ArrowButton.tsx';
 import Working from '../status/Working.tsx';
 import { ADVISOR_COPY, ADVISOR_MOVE_ON } from '../../constants/advisor.ts';
 
@@ -86,10 +87,15 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
   );
 }
 
-/** The panel pinned at the bottom of a screen: what the Advisor says or asks next. */
+// Once there's nothing to type, it lies flat on the page (still opaque: replies scroll under it),
+// lined up with the replies, so it doesn't pass for the reply input.
+const PANEL = 'rounded-2xl px-5 shadow-[0_12px_40px_rgb(45_42_34/12%)] sm:px-7';
+const FLAT = 'border-t border-line px-2 sm:px-0';
+
+/** Pinned at the bottom of a screen: what the Advisor says or asks next. */
 function BottomBox({ content, children }: { content: BottomBoxContent; children?: ReactNode }) {
   return (
-    <div className="animate-rise rounded-2xl bg-paper px-5 py-5.5 shadow-[0_12px_40px_rgb(45_42_34/12%)] sm:px-7">
+    <div className={`animate-rise bg-paper py-5.5 ${content.kind === 'moving' ? FLAT : PANEL}`}>
       {content.kind === 'thinking' && (
         <div className="text-[1.375rem] leading-[1.35]" aria-live="polite" aria-busy>
           {content.answer ? (
@@ -105,15 +111,16 @@ function BottomBox({ content, children }: { content: BottomBoxContent; children?
           <div className="min-w-0 text-[1.375rem] leading-[1.3]" aria-live="polite">
             <Answer text={content.message.answer} />
             <SourceLinks sources={content.message.sources} />
-            <p className="animate-rise [animation-delay:60ms]">{ADVISOR_MOVE_ON.text}</p>
+            <p className="animate-rise text-base text-ink-muted [animation-delay:60ms]">
+              {ADVISOR_MOVE_ON.text}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={content.onNext}
-            className="shrink-0 animate-rise self-start rounded-lg bg-ink px-6 py-2.5 text-[0.84375rem] text-white transition hover:-translate-y-px hover:opacity-90 [animation-delay:160ms] sm:self-auto"
-          >
-            {ADVISOR_MOVE_ON.button}
-          </button>
+          {/* Fits the button with its arrow out, so hovering never rewraps the text beside it. */}
+          <div className="flex shrink-0 animate-rise [animation-delay:160ms] sm:w-28 sm:justify-end">
+            <ArrowButton type="button" look="ink" onClick={content.onNext}>
+              {ADVISOR_MOVE_ON.button}
+            </ArrowButton>
+          </div>
         </div>
       )}
       {children}
