@@ -177,12 +177,22 @@ export const streamAdvisorBtw = (
 ) => streamAdvisorRun(`${advisorPath(projectId)}/btw`, request, signal);
 
 /**
- * Starts Drafting + Review, which closes the Advisor. The job runs in the background; follow
+ * Starts Drafting + Review, which closes the Advisor until the user goes back to it. The job runs in the background; follow
  * `Project.draftStatus` for its progress.
  */
 export async function startDraft(projectId: string): Promise<StartDraftResponse> {
   const response = await post(`${projectPath(projectId)}/draft`, {});
   return startDraftResponseSchema.parse(await response.json());
+}
+
+/** Goes back to the interview: cancels a draft being written, and keeps a saved one. */
+export async function reopenInterview(projectId: string): Promise<void> {
+  await post(`${advisorPath(projectId)}/reopen`, {});
+}
+
+/** Returns to the saved draft; `stale` if there is none, or a new one is being written. */
+export async function reopenDraft(projectId: string): Promise<void> {
+  await post(`${projectPath(projectId)}/draft/reopen`, {});
 }
 
 /** Dev and local only: ends the interview with the answers given so far. */

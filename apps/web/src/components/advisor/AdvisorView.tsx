@@ -9,14 +9,17 @@ import SectionMenu from './SectionMenu.tsx';
 import SkipToEnd from './SkipToEnd.tsx';
 import UseLatestInterview from './UseLatestInterview.tsx';
 import StartDraftButton from '../draft/StartDraftButton.tsx';
+import SwitchStageButton from '../draft/SwitchStageButton.tsx';
 import ProjectLayout from '../ProjectLayout.tsx';
 import ErrorState from '../status/ErrorState.tsx';
 import ProjectSkeleton from '../status/ProjectSkeleton.tsx';
 import { ADVISOR_COMPLETE, ADVISOR_COPY, advisorErrorMessage } from '../../constants/advisor.ts';
+import { SWITCH_STAGE_COPY } from '../../constants/draft.ts';
 import { useAdvisor } from '../../hooks/useAdvisor.ts';
 import { useAdvisorBtw } from '../../hooks/useAdvisorBtw.ts';
 import { useAdvisorTurn } from '../../hooks/useAdvisorTurn.ts';
-import { AgentError } from '../../lib/agent.ts';
+import { useHasDraft } from '../../hooks/useHasDraft.ts';
+import { AgentError, reopenDraft, reopenInterview } from '../../lib/agent.ts';
 import { env } from '../../lib/env.ts';
 import {
   advisorProgress,
@@ -43,6 +46,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
   const advisor = useAdvisor(projectId);
   const { live, error, send } = useAdvisorTurn(projectId);
   const btws = useAdvisorBtw(projectId);
+  const hasDraft = useHasDraft(projectId);
   const [reply, setReply] = useState('');
   const [movedOn, setMovedOn] = useState<number | null>(null);
   const [selected, setSelected] = useState<SelectedText | null>(null);
@@ -69,10 +73,29 @@ function AdvisorView({ projectId }: { projectId: string }) {
   }
 
   const { state, turns } = advisor;
+  // A reply on its way isn't saved if the draft opens meanwhile.
+  const sending = live !== null && !turns.some((t) => t.index === live.index);
+  const toDraft = hasDraft && (
+    <SwitchStageButton
+      label={SWITCH_STAGE_COPY.toDraft}
+      onSwitch={() => reopenDraft(projectId)}
+      disabled={sending || btws.btw?.status === 'streaming'}
+    />
+  );
   const view = advisorView(state, turns, movedOn);
   if (!view || view.kind === 'complete') {
     return (
-      <ProjectLayout>
+      <ProjectLayout
+        nav={
+          <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
+            <SwitchStageButton
+              label={SWITCH_STAGE_COPY.toInterview}
+              onSwitch={() => reopenInterview(projectId)}
+            />
+            {toDraft}
+          </div>
+        }
+      >
         {view?.answer && (
           <p className="mb-8 max-w-2xl animate-rise text-lg whitespace-pre-line">{view.answer}</p>
         )}
@@ -83,7 +106,11 @@ function AdvisorView({ projectId }: { projectId: string }) {
           {ADVISOR_COMPLETE.body}
         </p>
         <div className="animate-rise [animation-delay:200ms]">
-          <StartDraftButton projectId={projectId} label={ADVISOR_COMPLETE.action} />
+          <StartDraftButton
+            projectId={projectId}
+            label={ADVISOR_COMPLETE.action}
+            replaces={hasDraft}
+          />
         </div>
       </ProjectLayout>
     );
@@ -148,6 +175,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
     <ProjectLayout
       nav={
         <div className="flex items-center gap-4">
+          {toDraft}
           {env.devTools && <UseLatestInterview projectId={projectId} />}
           {env.devTools && <SkipToEnd projectId={projectId} />}
           <SectionMenu

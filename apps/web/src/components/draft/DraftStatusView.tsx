@@ -1,9 +1,11 @@
 import type { DraftStatus } from '@cherrytree/shared';
 
 import StartDraftButton from './StartDraftButton.tsx';
+import SwitchStageButton from './SwitchStageButton.tsx';
 import ProjectLayout from '../ProjectLayout.tsx';
-import { DRAFT_STATUS_COPY, DRAFT_STEPS } from '../../constants/draft.ts';
+import { DRAFT_STATUS_COPY, DRAFT_STEPS, SWITCH_STAGE_COPY } from '../../constants/draft.ts';
 import { formatElapsed, useElapsed } from '../../hooks/useElapsed.ts';
+import { reopenInterview } from '../../lib/agent.ts';
 
 function Heading({ title, body }: { title: string; body: string }) {
   return (
@@ -40,7 +42,10 @@ function Progress({ status, startedAt }: { status: DraftStatus; startedAt: Date 
   );
 }
 
-/** The Drafting + Review job while it runs, and a retry once it has failed. */
+/**
+ * The Drafting + Review job while it runs, and a retry once it has failed. Going back to the
+ * interview cancels it.
+ */
 function DraftStatusView({
   projectId,
   status,
@@ -50,10 +55,18 @@ function DraftStatusView({
   status: Exclude<DraftStatus, 'ready'>;
   startedAt: Date | null;
 }) {
+  const back = (
+    <SwitchStageButton
+      label={
+        status === 'failed' ? SWITCH_STAGE_COPY.toInterview : SWITCH_STAGE_COPY.cancelToInterview
+      }
+      onSwitch={() => reopenInterview(projectId)}
+    />
+  );
   if (status === 'failed') {
     const copy = DRAFT_STATUS_COPY.failed;
     return (
-      <ProjectLayout>
+      <ProjectLayout nav={back}>
         <Heading {...copy} />
         <div className="animate-rise [animation-delay:120ms]">
           <StartDraftButton projectId={projectId} label={copy.action} />
@@ -62,7 +75,7 @@ function DraftStatusView({
     );
   }
   return (
-    <ProjectLayout>
+    <ProjectLayout nav={back}>
       <Heading {...DRAFT_STATUS_COPY.working} />
       <Progress status={status} startedAt={startedAt} />
     </ProjectLayout>

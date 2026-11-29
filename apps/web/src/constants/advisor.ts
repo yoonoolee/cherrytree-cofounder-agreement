@@ -22,7 +22,7 @@ export const ADVISOR_COPY = {
 /** Shown once the Advisor ends the interview; `action` starts the draft. */
 export const ADVISOR_COMPLETE = {
   title: 'That covers everything.',
-  body: "Your answers are saved. Next, Cherrytree writes the first draft of your cofounder agreement from them. Once it starts, the interview is closed and your answers can't be changed here.",
+  body: 'Your answers are saved. Next, Cherrytree writes the first draft of your cofounder agreement from them. You can come back and change your answers.',
   action: 'Write my draft',
 };
 

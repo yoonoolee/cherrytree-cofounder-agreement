@@ -3,6 +3,8 @@ import type { AdvisorStreamEvent } from '@cherrytree/shared';
 import {
   AgentError,
   startAdvisorSession,
+  reopenDraft,
+  reopenInterview,
   startDraft,
   streamAdvisorBtw,
   streamAdvisorTurn,
@@ -111,6 +113,19 @@ describe('startDraft', () => {
   it('maps 409 (not finished, or already started) to stale', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 409 }));
     await expect(startDraft('org_1')).rejects.toEqual(new AgentError('stale'));
+  });
+});
+
+describe('going back', () => {
+  it.each([
+    ['reopenInterview', reopenInterview, 'advisor/reopen'],
+    ['reopenDraft', reopenDraft, 'draft/reopen'],
+  ] as const)('%s posts to its endpoint', async (_name, reopen, path) => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await reopen('org/1');
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`https://agent.test/v1/projects/org%2F1/${path}`);
+    expect(init?.method).toBe('POST');
   });
 });
 

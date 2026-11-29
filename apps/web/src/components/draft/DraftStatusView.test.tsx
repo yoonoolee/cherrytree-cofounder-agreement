@@ -5,12 +5,13 @@ import type { DraftStatus } from '@cherrytree/shared';
 import DraftStatusView from './DraftStatusView.tsx';
 import { AgentError } from '../../lib/agent.ts';
 
-const mocks = vi.hoisted(() => ({ startDraft: vi.fn() }));
+const mocks = vi.hoisted(() => ({ startDraft: vi.fn(), reopenInterview: vi.fn() }));
 
 vi.mock('../../lib/firebase.ts', () => ({ auth: {}, appCheck: null }));
 vi.mock('../../lib/agent.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/agent.ts')>()),
   startDraft: mocks.startDraft,
+  reopenInterview: mocks.reopenInterview,
 }));
 
 const renderView = (status: Exclude<DraftStatus, 'ready'>, startedAt: Date | null = null) =>
@@ -36,7 +37,16 @@ describe('DraftStatusView', () => {
     expect(screen.getByRole('progressbar', { name: step })).toBeInTheDocument();
     expect(screen.getByText(step)).toBeInTheDocument();
     expect(screen.getByText(/not a law firm/)).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['drafting', 'Cancel and go back to interview'],
+    ['failed', 'Back to interview'],
+  ] as const)('goes back to the interview while %s', async (status, name) => {
+    mocks.reopenInterview.mockReset().mockResolvedValue(undefined);
+    renderView(status);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name })));
+    expect(mocks.reopenInterview).toHaveBeenCalledWith('org_1');
   });
 
   it('counts the time since the job started, every second', () => {

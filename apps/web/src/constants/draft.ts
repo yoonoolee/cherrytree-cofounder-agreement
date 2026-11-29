@@ -21,6 +21,21 @@ export const DRAFT_STATUS_COPY = {
   },
   /** On the button while the draft is being started. */
   starting: 'Starting…',
+  /** Asked before writing a new draft while there is a saved one. */
+  replace: {
+    body: 'Your current draft, with its edits and comments, will be replaced once the new one is ready.',
+    confirm: 'Replace my draft',
+    cancel: 'Keep my draft',
+  },
+};
+
+/** The buttons between the interview and the draft. */
+export const SWITCH_STAGE_COPY = {
+  toInterview: 'Back to interview',
+  cancelToInterview: 'Cancel and go back to interview',
+  toDraft: 'Back to draft',
+  working: 'Opening…',
+  failed: "That didn't work. Try again.",
 };
 
 /** What the user sees when starting the draft fails. */

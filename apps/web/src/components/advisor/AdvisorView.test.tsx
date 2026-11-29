@@ -22,15 +22,21 @@ const mocks = vi.hoisted(() => ({
   streamAdvisorTurn: vi.fn(),
   streamAdvisorBtw: vi.fn(),
   startDraft: vi.fn(),
+  reopenDraft: vi.fn(),
+  reopenInterview: vi.fn(),
+  hasDraft: false as boolean | null,
 }));
 
 vi.mock('../../hooks/useAdvisor.ts', () => ({ useAdvisor: () => mocks.advisor }));
+vi.mock('../../hooks/useHasDraft.ts', () => ({ useHasDraft: () => mocks.hasDraft }));
 vi.mock('../../lib/firebase.ts', () => ({ auth: {}, appCheck: null }));
 vi.mock('../../lib/agent.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/agent.ts')>()),
   streamAdvisorTurn: mocks.streamAdvisorTurn,
   streamAdvisorBtw: mocks.streamAdvisorBtw,
   startDraft: mocks.startDraft,
+  reopenDraft: mocks.reopenDraft,
+  reopenInterview: mocks.reopenInterview,
 }));
 
 /** A stream that yields `events`, pausing before the last one until `release` is called. */
@@ -336,6 +342,58 @@ describe('AdvisorView', () => {
     await act(async () => fireEvent.click(button));
     expect(mocks.startDraft).toHaveBeenCalledWith('org_1');
     expect(button).toBeDisabled();
+  });
+
+  describe('with the interview finished', () => {
+    beforeEach(() => {
+      mocks.startDraft.mockReset().mockResolvedValue({ draftStatus: 'queued' });
+      mocks.reopenInterview.mockReset().mockResolvedValue(undefined);
+      setData({ state: makeAdvisorState({ complete: true }) });
+    });
+    afterEach(() => {
+      mocks.hasDraft = false;
+    });
+
+    it('goes back to the interview', async () => {
+      render(ui());
+      expect(screen.queryByRole('button', { name: 'Back to draft' })).toBeNull();
+      const back = screen.getByRole('button', { name: 'Back to interview' });
+      await act(async () => fireEvent.click(back));
+      expect(mocks.reopenInterview).toHaveBeenCalledWith('org_1');
+    });
+
+    it('asks before replacing a saved draft', async () => {
+      mocks.hasDraft = true;
+      render(ui());
+      fireEvent.click(screen.getByRole('button', { name: 'Write my draft' }));
+      expect(screen.getByText(/Your current draft.*will be replaced/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep my draft' }));
+      expect(mocks.startDraft).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Write my draft' }));
+      const replace = screen.getByRole('button', { name: 'Replace my draft' });
+      await act(async () => fireEvent.click(replace));
+      expect(mocks.startDraft).toHaveBeenCalledWith('org_1');
+    });
+
+    it('waits to know whether there is a draft', () => {
+      mocks.hasDraft = null;
+      render(ui());
+      expect(screen.getByRole('button', { name: 'Write my draft' })).toBeDisabled();
+    });
+  });
+
+  it('returns to the saved draft, and reports a failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.hasDraft = true;
+    mocks.reopenDraft.mockRejectedValue(new AgentError('temporary'));
+    setData();
+    render(ui());
+    const back = screen.getByRole('button', { name: 'Back to draft' });
+    await act(async () => fireEvent.click(back));
+    expect(mocks.reopenDraft).toHaveBeenCalledWith('org_1');
+    expect(screen.getByRole('alert')).toHaveTextContent("That didn't work. Try again.");
+    mocks.hasDraft = false;
   });
 
   it('shows a load failure with a retry', () => {

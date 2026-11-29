@@ -17,12 +17,15 @@ import {
 import SelectionPopover from './SelectionPopover.tsx';
 import ThreadCard from './ThreadCard.tsx';
 import BrandMark from '../BrandMark.tsx';
+import SwitchStageButton from '../draft/SwitchStageButton.tsx';
+import { SWITCH_STAGE_COPY } from '../../constants/draft.ts';
 import { EDITOR_COPY } from '../../constants/editor.ts';
 import { DISCLAIMER } from '../../constants/project.ts';
 import type { WithId } from '../../hooks/useDraftEditor.ts';
 import { useDraftSave, type SaveStatus } from '../../hooks/useDraftSave.ts';
 import {
   createThread,
+  reopenInterview,
   replyInThread,
   requestAgentEdit,
   setThreadStatus,
@@ -272,6 +275,16 @@ function DraftEditor({
         <Link to="/dashboard" aria-label="Cherrytree dashboard" className="mr-2.5 hover:opacity-75">
           <BrandMark />
         </Link>
+        {/* Only once every change is saved and no rewrite is on its way, so none is lost. */}
+        <SwitchStageButton
+          label={SWITCH_STAGE_COPY.toInterview}
+          onSwitch={() => reopenInterview(projectId)}
+          disabled={
+            save.status === 'saving' ||
+            save.status === 'failed' ||
+            pending.some((item) => !item.failed)
+          }
+        />
         <p key={mode} className="hidden animate-fade text-[0.84375rem] text-ink-muted md:block">
           {EDITOR_COPY.hints[mode]}
         </p>
