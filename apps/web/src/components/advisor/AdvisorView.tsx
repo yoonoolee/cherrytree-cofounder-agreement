@@ -28,13 +28,18 @@ import {
 } from '../../utils/advisorScreen.ts';
 import { withViewTransition } from '../../utils/viewTransition.ts';
 
-/** How far apart a reply's highlights start sweeping in (each sweep: `--animate-sweep`). */
-const HIGHLIGHT_GAP_MS = 450;
+/**
+ * How far apart a reply's highlights start drawing in: each once the one before has finished
+ * (`--animate-sweep`) and a beat has passed.
+ */
+const HIGHLIGHT_GAP_MS = 900;
 
 const greenKey = (turn: number, { start, end }: { start: number; end: number }) =>
   `green:${turn}:${start}:${end}`;
 const redKey = (turn: number, { followupId }: { followupId: string }) =>
   `red:${turn}:${followupId}`;
+/** Let through one gap after the last highlight: it has finished drawing. */
+const drawnKey = (turn: number) => `drawn:${turn}`;
 
 /**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
@@ -45,12 +50,14 @@ function AdvisorView({ projectId }: { projectId: string }) {
   const advisor = useAdvisor(projectId);
   const { live, error, send } = useAdvisorTurn(projectId);
   const btws = useAdvisorBtw(projectId);
-  // A turn's highlights often stream in together; they show one by one.
+  // A turn's highlights often stream in together; they draw one by one, green then red. The
+  // output has every highlight before the answer, so once the answer starts no more are coming.
   const shownHighlights = useStaggered(
     live
       ? [
           ...live.greenHighlights.map((h) => greenKey(live.index, h)),
           ...live.redHighlights.map((r) => redKey(live.index, r)),
+          ...(live.answer || live.saved ? [drawnKey(live.index)] : []),
         ]
       : [],
     HIGHLIGHT_GAP_MS,
@@ -106,7 +113,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
   const liveTurn =
     live && live.screen === screen.id && !turns.some((t) => t.index === live.index) ? live : null;
   const busy = liveTurn !== null || btws.btw?.status === 'streaming';
-  // This tab's latest turn on this screen, saved or not: its highlights sweep in one by one.
+  // This tab's latest turn on this screen, saved or not: its highlights draw in one by one.
   const sweeping = live?.screen === screen.id ? live : null;
   const sweepingGreen =
     sweeping?.greenHighlights.filter((h) => shownHighlights.has(greenKey(sweeping.index, h))) ?? [];
@@ -117,10 +124,8 @@ function AdvisorView({ projectId }: { projectId: string }) {
       .filter((r) => !shownHighlights.has(redKey(sweeping.index, r)))
       .map((r) => r.followupId),
   );
-  // Highlights come first: the response shows once every highlight has started sweeping in.
-  const highlightsIn =
-    !sweeping ||
-    (sweepingGreen.length === sweeping.greenHighlights.length && waitingRed.size === 0);
+  // Highlights come first: the response shows once the last one has finished drawing.
+  const highlightsIn = !sweeping || shownHighlights.has(drawnKey(sweeping.index));
   const { highlights, numberOf } = numberHighlights(
     screen.followups.filter((f) => !waitingRed.has(f.id)),
     sweepingRed,

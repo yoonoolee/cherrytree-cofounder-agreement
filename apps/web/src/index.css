@@ -8,6 +8,8 @@
   /* The wordmark only (BrandMark); every other product screen uses font-ui. */
   --font-serif: 'Instrument Serif', Georgia, serif;
   --font-ui: 'Times New Roman', Times, serif;
+  /* A follow-up's number, written as if by hand beside its pen underline (MarkedText). */
+  --font-hand: 'Caveat', 'Bradley Hand', cursive;
   --color-paper: #ffffff;
   --color-ink: #1a1a1a;
   --color-ink-muted: #6b6560;
@@ -20,7 +22,6 @@
   --color-mark: #e7efea;
   --color-thread: #eef1f6;
   --color-accent: #4e7068;
-  --color-kept: #bfd6c6;
   --color-kept-ink: #3d5e52;
   --color-needs: #efc3a8;
   --color-needs-ink: #c85a32;
@@ -28,13 +29,15 @@
 
   /*
    * Motion eases out (quick start, soft landing). Entrances stay under half a second; a highlight
-   * filling in and the reply moving up take longer, so the eye can follow them.
+   * drawing in and the reply moving up take longer, so the eye can follow them.
    */
   --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  /* A pen stroke: it picks up speed, then slows into its end. */
+  --ease-pen: cubic-bezier(0.5, 0, 0.3, 1);
   /* Moving something across the screen: a gentle start and a long, soft landing. */
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-rise: rise 360ms var(--ease-soft) both;
-  --animate-sweep: sweep 900ms var(--ease-soft) both;
+  --animate-sweep: sweep 750ms var(--ease-pen) both;
   --animate-fade: fade 260ms ease-out both;
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-progress: progress 1.9s var(--ease-soft) infinite;
@@ -51,12 +54,12 @@
       opacity: 0;
     }
   }
+  /* A pen underline drawn from left to right: the cover over it (`pen-stroke`) pulls away. */
   @keyframes sweep {
     from {
-      background-size: 0% 100%;
-    }
-    to {
-      background-size: 100% 100%;
+      background-size:
+        100% 100%,
+        100% 100%;
     }
   }
   @keyframes shimmer {
@@ -85,6 +88,29 @@
       opacity: 1;
     }
   }
+}
+
+/*
+ * A reply's highlights are loose pen strokes under the words (MarkedText): green for facts, red for
+ * open follow-ups. Stretched to the marked text, with each wrapped line drawn on its own; the stroke
+ * keeps its width however long the text. Over it lies a paper-coloured cover, pulled back to nothing
+ * once drawn, so `animate-sweep` reveals the stroke from the left as it is written instead of
+ * stretching it. An SVG image can't read CSS variables, so the strokes repeat --color-kept-ink and
+ * --color-needs-ink.
+ */
+@utility pen-stroke {
+  background-image: linear-gradient(var(--color-paper), var(--color-paper)), var(--pen);
+  background-position: right, left;
+  background-size:
+    0% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+}
+@utility pen-kept {
+  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%233d5e52' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+@utility pen-needs {
+  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%23c85a32' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 
 /* Text selected for the Cherrytree Agent stays marked while focus is in the agent box. */

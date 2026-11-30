@@ -88,10 +88,12 @@ function sendReply(text: string) {
 }
 
 const markText = (text: string) =>
-  screen.getAllByText((_, el) => el?.tagName === 'MARK' && el.textContent?.endsWith(text) === true);
+  screen.getAllByText(
+    (_, el) => el?.tagName === 'MARK' && el.textContent?.startsWith(text) === true,
+  );
 
 const redMark = (text: string) =>
-  screen.queryAllByText((_, el) => el?.tagName === 'MARK' && el.textContent === `1${text}`);
+  screen.queryAllByText((_, el) => el?.tagName === 'MARK' && el.textContent === `${text}1`);
 
 /** The number tag beside a follow-up question, if it has one. */
 const numberBeside = (question: string) =>
@@ -142,13 +144,15 @@ describe('AdvisorView', () => {
     const { rerender } = render(ui());
     sendReply(REPLY);
 
-    await waitFor(() => expect(markText('Oakland')[0]).toHaveClass('from-kept', 'animate-sweep'));
-    // The second highlight arrived with the first; it sweeps in a moment later, then the answer.
+    await waitFor(() => expect(markText('Oakland')[0]).toHaveClass('pen-kept', 'animate-sweep'));
+    // The second highlight arrived with the first; it draws once the first has, then the answer.
     expect(redMark('in 2023')).toEqual([]);
     expect(screen.queryByText('Nice.')).toBeNull();
-    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('from-needs', 'animate-sweep'));
-    expect(markText('in 2023')[0]).toHaveTextContent('1in 2023');
-    expect(await screen.findByText('Nice.')).toBeInTheDocument();
+    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('pen-needs', 'animate-sweep'));
+    expect(markText('in 2023')[0]).toHaveTextContent('in 20231');
+    // The answer waits until the last highlight has finished drawing.
+    expect(screen.queryByText('Nice.')).toBeNull();
+    expect(await screen.findByText('Nice.', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(mocks.streamAdvisorTurn).toHaveBeenCalledWith(
       'org_1',
@@ -186,7 +190,7 @@ describe('AdvisorView', () => {
     expect(redMark('in 2023')).toEqual([]);
     expect(screen.queryByText('What month in 2023?')).toBeNull();
     expect(screen.getByRole('status')).toBeInTheDocument();
-    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('from-needs', 'animate-sweep'));
+    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('pen-needs', 'animate-sweep'));
     expect(await screen.findByText('What month in 2023?')).toBeInTheDocument();
   });
 
@@ -222,10 +226,10 @@ describe('AdvisorView', () => {
     render(ui());
 
     expect(screen.getByText('What month in 2023?')).toBeInTheDocument();
-    expect(markText('in 2023')[0]).toHaveClass('from-kept');
-    expect(markText('in 2023')[0]).toHaveTextContent('2in 2023');
-    expect(markText('climbing gym')[0]).toHaveClass('from-needs');
-    expect(markText('March')[0]).toHaveClass('from-kept');
+    expect(markText('in 2023')[0]).toHaveClass('pen-kept');
+    expect(markText('in 2023')[0]).toHaveTextContent('in 20232');
+    expect(markText('climbing gym')[0]).toHaveClass('pen-needs');
+    expect(markText('March')[0]).toHaveClass('pen-kept');
     expect(screen.getByRole('heading', { name: 'Who suggested it?' })).toBeInTheDocument();
     expect(numberBeside('Who suggested it?')).toHaveTextContent('1');
   });
@@ -270,7 +274,7 @@ describe('AdvisorView', () => {
 
     expect(numberBeside('What month in 2023?')).toHaveTextContent('1');
     // Answered, so its number is green like its highlight.
-    expect(numberBeside('What month in 2023?')).toHaveClass('bg-kept');
+    expect(numberBeside('What month in 2023?')).toHaveClass('text-kept-ink');
     expect(screen.getByRole('heading', { name: 'Where is the office?' })).toBeInTheDocument();
     expect(numberBeside('Where is the office?')).toBeNull();
   });
