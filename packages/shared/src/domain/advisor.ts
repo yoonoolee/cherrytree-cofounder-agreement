@@ -61,8 +61,8 @@ export type ChecklistSection = z.infer<typeof checklistSectionSchema>;
 
 /**
  * The interview in the repo (`content/interview.json`). Its checklist is copied into
- * `AdvisorState.sections` when a project's first session opens; the section guides and item notes
- * go to the Advisor's system prompt.
+ * `AdvisorState.sections` when a project's first session opens; the section guides, item notes
+ * and tips go to the Advisor's system prompt.
  */
 export const interviewSchema = z.object({
   /** The first screen's question, shown before the Advisor has run. */
@@ -72,7 +72,14 @@ export const interviewSchema = z.object({
       id: z.string(),
       name: z.string(),
       guide: z.string(),
-      checklist: z.array(z.object({ item: z.string(), notes: z.string().optional() })),
+      checklist: z.array(
+        z.object({
+          item: z.string(),
+          notes: z.string().optional(),
+          /** Defaults and examples, shared only when the user asks or seems unsure. */
+          tips: z.string().optional(),
+        }),
+      ),
     }),
   ),
 });
@@ -167,8 +174,28 @@ export const btwMessageSchema = z.object({
 });
 export type BtwMessage = z.infer<typeof btwMessageSchema>;
 
-/** The model's structured output: one schema for turns and btws, so both share the cache. */
+/**
+ * One change to the checklist or the screen's follow-ups. Every property is required, null where
+ * its `op` doesn't use it, as structured output requires.
+ */
+export const checklistUpdateSchema = z.object({
+  op: z.enum(['add_item', 'add_followup', 'status']),
+  id: z.string(),
+  section: z.string().nullable(),
+  text: z.string().nullable(),
+  highlight: z.string().nullable(),
+  status: checklistStatusSchema.nullable(),
+  answer: z.string().nullable(),
+});
+export type ChecklistUpdate = z.infer<typeof checklistUpdateSchema>;
+
+/**
+ * The model's structured output: one schema for turns and btws, so both share the cache. A turn's
+ * `updates` apply in order before its message, all or none; a btw's are empty. `updates` comes
+ * first, so its red highlights stream before the answer.
+ */
 export const advisorOutputSchema = z.object({
+  updates: z.array(checklistUpdateSchema),
   message: z.union([advisorMessageSchema, btwMessageSchema]),
 });
 export type AdvisorOutput = z.infer<typeof advisorOutputSchema>;

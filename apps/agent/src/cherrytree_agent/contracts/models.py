@@ -128,6 +128,7 @@ class InterviewItem(BaseModel):
     )
     item: str
     notes: str | None = None
+    tips: str | None = None
 
 
 class AdvisorState(BaseModel):
@@ -164,11 +165,26 @@ class BtwMessage(BaseModel):
     sources: list[WebSource]
 
 
+class ChecklistUpdate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    op: Literal["add_item", "add_followup", "status"]
+    id: str
+    section: str | None
+    text: str | None
+    highlight: str | None
+    status: ChecklistStatus | None
+    answer: str | None
+
+
 class AdvisorOutput(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
+    updates: list[ChecklistUpdate]
     message: AdvisorMessage | BtwMessage
 
 

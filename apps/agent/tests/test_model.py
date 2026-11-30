@@ -35,7 +35,7 @@ def test_every_call_uses_the_designed_settings() -> None:
 def test_the_advisor_message_keeps_the_streaming_order() -> None:
     schema = ADVISOR.output_schema
     assert schema is not None
-    assert schema["required"] == ["message"]
+    assert schema["required"] == ["updates", "message"]
     turn_message = schema["$defs"]["AdvisorMessage"]
     assert turn_message["required"] == [
         "type",
@@ -51,12 +51,12 @@ def test_our_tools_are_strict_and_server_tools_are_declared_by_type() -> None:
     tools = {tool["name"]: tool for tool in definitions(ADVISOR.tools)}
     assert tools["web_search"]["type"] == "web_search_20260318"
     assert tools["web_fetch"]["type"] == "web_fetch_20260209"
-    for name in ("update_checklist", "read_project", "search_rag"):
+    for name in ("read_project", "search_rag"):
         assert tools[name]["strict"] is True
         assert tools[name]["input_schema"]["additionalProperties"] is False
-    # The checklist tool streams its input, so red highlights show as they are written.
-    eager = {name for name, tool in tools.items() if tool.get("eager_input_streaming")}
-    assert eager == {"update_checklist"}
+    # The highlight tool streams its input, so green highlights show as they are written.
+    [highlights] = definitions(("add_green_highlights",))
+    assert highlights["eager_input_streaming"] is True
 
 
 def test_cost_counts_every_attempt_cache_write_ttl_and_search() -> None:

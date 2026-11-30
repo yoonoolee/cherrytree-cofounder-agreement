@@ -66,25 +66,28 @@ def advisor_json(
     question: str | None = None,
     type: str | None = None,
     answer: str | None = None,
+    updates: list[dict[str, Any]] | None = None,
 ) -> str:
-    """A turn's output: a follow-up by id, a new screen's question, or the end of the interview."""
+    """A turn's output: checklist updates, then a follow-up by id, a new screen's question, or the
+    end of the interview."""
     if type is None:
         type = "followup" if followup_id else "next_question" if question else "interview_complete"
     return json.dumps(
         {
+            "updates": updates or [],
             "message": {
                 "type": type,
                 "question": question,
                 "followupId": followup_id,
                 "answer": answer,
                 "sources": [],
-            }
+            },
         }
     )
 
 
 def btw_json(answer: str) -> str:
-    return json.dumps({"message": {"type": "answer", "text": answer, "sources": []}})
+    return json.dumps({"updates": [], "message": {"type": "answer", "text": answer, "sources": []}})
 
 
 def _update(op: str, item_id: str, **fields: Any) -> dict[str, Any]:
@@ -155,7 +158,6 @@ class RecordingHandler:
         self.text = ""
         self.starts = 0
         self.tool_inputs: dict[str, str] = {}
-        self.tool_results: dict[str, bool] = {}
 
     async def on_message_start(self) -> None:
         self.starts += 1
@@ -165,6 +167,3 @@ class RecordingHandler:
 
     async def on_tool_input(self, tool_use_id: str, name: str, partial_json: str) -> None:
         self.tool_inputs[tool_use_id] = partial_json
-
-    async def on_tool_result(self, tool_use_id: str, is_error: bool) -> None:
-        self.tool_results[tool_use_id] = is_error

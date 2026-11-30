@@ -1,6 +1,7 @@
 """The checklist, screens and highlights as one Advisor turn or btw changes them.
 
-Tools edit this copy; the run saves it together with the turn, so a failed run changes nothing.
+The run's output (its checklist updates, then its message) edits this copy, and the run saves it
+together with the turn, so a failed run changes nothing.
 """
 
 import re
@@ -14,6 +15,7 @@ from cherrytree_agent.contracts.models import (
     ChecklistItem,
     ChecklistSection,
     ChecklistStatus,
+    ChecklistUpdate,
     Followup,
     Highlight,
     Screen,
@@ -30,7 +32,8 @@ class ChecklistError(ValueError):
 
 
 class MessageError(ValueError):
-    """A message that does not fit the interview. The model is asked to write it again."""
+    """Output that does not fit the interview: a checklist update or the message. Nothing in it
+    applies, and the model is asked to write it again."""
 
 
 def quote_positions(text: str, quote: str) -> list[int]:
@@ -127,7 +130,7 @@ class AdvisorWorkingState:
         if self.kind == "btw":
             raise ChecklistError("Not available in a btw: answer the question only.")
 
-    # -- Changes from tools ------------------------------------------------------------------
+    # -- Checklist and follow-up changes -----------------------------------------------------
 
     def add_green_highlight(self, quote: str) -> Highlight:
         """Notes a fact in this turn's reply. A quote already noted is not added twice."""
@@ -189,12 +192,35 @@ class AdvisorWorkingState:
             raise ChecklistError("Answers and revisit are for checklist items only.")
         followup.status = status
 
+    def _apply_update(self, update: ChecklistUpdate) -> None:
+        if update.op == "status":
+            if update.status is None:
+                raise ChecklistError("A status change needs a status.")
+            self.set_status(update.id, update.status, update.answer)
+        elif update.op == "add_item":
+            if update.section is None or not update.text:
+                raise ChecklistError("add_item needs section and text.")
+            self.add_item(update.id, update.section, update.text)
+        else:
+            if not update.text:
+                raise ChecklistError("add_followup needs text.")
+            self.add_followup(update.id, update.text, update.highlight)
+
+    def apply_updates(self, updates: list[ChecklistUpdate]) -> None:
+        """The output's updates in order, so a later one can use an id an earlier one added."""
+        for number, update in enumerate(updates, start=1):
+            try:
+                self._apply_update(update)
+            except ChecklistError as error:
+                raise MessageError(f"Update {number} ({update.id}): {error}") from error
+
     def snapshot(self) -> "AdvisorWorkingState":
         return deepcopy(self)
 
     def restore(self, snapshot: "AdvisorWorkingState") -> None:
         self.sections = snapshot.sections
         self.screens = snapshot.screens
+        self.complete = snapshot.complete
         self.green_highlights = snapshot.green_highlights
 
     # -- The message -------------------------------------------------------------------------

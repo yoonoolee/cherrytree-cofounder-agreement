@@ -438,6 +438,9 @@
         },
         "notes": {
           "type": "string"
+        },
+        "tips": {
+          "type": "string"
         }
       },
       "required": [
@@ -553,9 +556,75 @@
       ],
       "additionalProperties": false
     },
+    "ChecklistUpdate": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "add_item",
+            "add_followup",
+            "status"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "section": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "highlight": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChecklistStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "section",
+        "text",
+        "highlight",
+        "status",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
     "AdvisorOutput": {
       "type": "object",
       "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistUpdate"
+          }
+        },
         "message": {
           "anyOf": [
             {
@@ -568,6 +637,7 @@
         }
       },
       "required": [
+        "updates",
         "message"
       ],
       "additionalProperties": false

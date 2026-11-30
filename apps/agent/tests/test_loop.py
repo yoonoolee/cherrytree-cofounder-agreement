@@ -13,7 +13,7 @@ from cherrytree_agent.llm.loop import (
     run_agent,
 )
 from cherrytree_agent.tools.context import ToolContext
-from tests.helpers import FakeModel, RecordingHandler, message, status_update, text, tool_use
+from tests.helpers import FakeModel, RecordingHandler, message, text, tool_use
 
 USER = {"role": "user", "content": [{"type": "text", "text": "We met in 2011."}]}
 
@@ -44,16 +44,15 @@ async def run(
 async def test_runs_tools_until_the_model_answers() -> None:
     ctx = context()
     handler = RecordingHandler()
-    change = {"updates": [status_update("company_2", "skipped")]}
+    change = {"quotes": ["in 2011"]}
     model = FakeModel(
-        message(tool_use("t1", "update_checklist", change), stop_reason="tool_use"),
+        message(tool_use("t1", "add_green_highlights", change), stop_reason="tool_use"),
         message(text('{"done": true}')),
     )
     result = await run(model, ctx, handler)
 
     assert ctx.advisor is not None
-    assert ctx.advisor.sections[0].checklist[1].status == "skipped"
-    assert handler.tool_results == {"t1": False}
+    assert [h.text for h in ctx.advisor.green_highlights] == ["in 2011"]
     assert handler.tool_inputs["t1"] == json.dumps(change)
     assert [m["role"] for m in result.messages] == ["user", "assistant", "user", "assistant"]
     assert result.messages[2]["content"][0]["tool_use_id"] == "t1"
@@ -64,22 +63,20 @@ async def test_runs_tools_until_the_model_answers() -> None:
 
 
 async def test_tool_errors_go_back_to_the_model() -> None:
-    handler = RecordingHandler()
     model = FakeModel(
         message(
-            tool_use("t1", "update_checklist", {"updates": [status_update("nope", "done")]}),
-            tool_use("t2", "update_checklist", {"bad": "input"}),
+            tool_use("t1", "add_green_highlights", {"quotes": ["not in the reply"]}),
+            tool_use("t2", "add_green_highlights", {"bad": "input"}),
             tool_use("t3", "no_such_tool", {}),
             stop_reason="tool_use",
         ),
         message(text("{}")),
     )
-    result = await run(model, handler=handler)
+    result = await run(model)
     results = result.messages[2]["content"]
     assert [r["tool_use_id"] for r in results] == ["t1", "t2", "t3"]
     assert all(r["is_error"] for r in results)
-    assert handler.tool_results == {"t1": True, "t2": True, "t3": True}
-    assert "Unknown id" in results[0]["content"]
+    assert "Nothing was added" in results[0]["content"]
     assert "Invalid input" in results[1]["content"]
     assert "Unknown tool" in results[2]["content"]
 

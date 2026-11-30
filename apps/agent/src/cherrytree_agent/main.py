@@ -19,11 +19,11 @@ from langfuse import Langfuse, get_client, is_langfuse_span
 from cherrytree_agent.advisor.session import InterviewNotOpenError, end_interview, start_session
 from cherrytree_agent.advisor.turn import (
     BtwInput,
-    PreparedRun,
+    RunRequest,
     StaleTurnError,
     TurnInput,
     advisor_run_events,
-    prepare_run,
+    open_run,
 )
 from cherrytree_agent.auth import Caller, require_project_admin
 from cherrytree_agent.contracts.models import (
@@ -114,12 +114,12 @@ async def _count_run(db: AsyncClient, caller: Caller) -> None:
         ) from error
 
 
-async def _prepare(
+async def _open(
     db: AsyncClient, caller: Caller, run_input: TurnInput | BtwInput, index: int
-) -> PreparedRun:
+) -> RunRequest:
     """Checked before the stream opens, so a stale or rate-limited send is a plain 409 or 429."""
     try:
-        run = await prepare_run(db, caller, run_input, index)
+        run = await open_run(db, caller, run_input, index)
     except StaleTurnError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "A newer turn was saved") from error
     await _count_run(db, caller)
@@ -136,20 +136,20 @@ DocId = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
 """An edit or thread id from the path."""
 
 
-async def prepared_turn(
+async def opened_turn(
     request: AdvisorTurnRequest,
     caller: Annotated[Caller, Depends(require_project_admin)],
     db: Annotated[AsyncClient, Depends(get_db)],
-) -> PreparedRun:
-    return await _prepare(db, caller, TurnInput(request.reply), request.expected_turn_index)
+) -> RunRequest:
+    return await _open(db, caller, TurnInput(request.reply), request.expected_turn_index)
 
 
-async def prepared_btw(
+async def opened_btw(
     request: AdvisorBtwRequest,
     caller: Annotated[Caller, Depends(require_project_admin)],
     db: Annotated[AsyncClient, Depends(get_db)],
-) -> PreparedRun:
-    return await _prepare(
+) -> RunRequest:
+    return await _open(
         db, caller, BtwInput(request.quote, request.question), request.expected_turn_index
     )
 
@@ -178,7 +178,7 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/projects/{project_id}/advisor/turns", response_class=EventSourceResponse)
     async def advisor_turn(
-        run: Annotated[PreparedRun, Depends(prepared_turn)],
+        run: Annotated[RunRequest, Depends(opened_turn)],
         db: Annotated[AsyncClient, Depends(get_db)],
         call: Annotated[CallModel, Depends(get_call_model)],
     ) -> AsyncIterator[AdvisorStreamEvent]:
@@ -187,7 +187,7 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/projects/{project_id}/advisor/btw", response_class=EventSourceResponse)
     async def advisor_btw(
-        run: Annotated[PreparedRun, Depends(prepared_btw)],
+        run: Annotated[RunRequest, Depends(opened_btw)],
         db: Annotated[AsyncClient, Depends(get_db)],
         call: Annotated[CallModel, Depends(get_call_model)],
     ) -> AsyncIterator[AdvisorStreamEvent]:

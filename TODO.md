@@ -81,7 +81,7 @@ Each file already has small, made-up sample data in its real format, so everythi
 
 - [ ] **Interview:** `content/interview.json` has all 8 phases. Review the wording.
 - [ ] **Keep existing interviews on the latest `interview.json`** (before launch): when the template changes, update every project's copy of it, keeping the answers recorded so far. Record the version each project's copy is on (like the draft's `templateVersion`). Needs: a stable `id` per item in `interview.json`, so a reworded item keeps its answer (matching on wording loses it); a server-side update run on deploy; and a decision on interviews that have ended or already have a draft. Replaces the ad hoc **Use latest interview** dev button.
-- [ ] **Advisor system prompt and tool descriptions:** `prompts/advisor.md`, `tools/checklist.py`. Being reviewed; check the tone and wording.
+- [ ] **Advisor system prompt:** `prompts/advisor.md` (its Response format section documents the checklist updates). Being reviewed; check the tone and wording.
 - [ ] **RAG content and store:** `content/rag_seed.json`. Sample: 5 chunks. Choose the vector store; it loads the same chunks.
 - [ ] **Agreement template:** `content/agreement-template.md`. Sample: a short generic two-founder agreement, 14 sections.
 - [ ] **Drafting and Review system prompts:** `prompts/drafting.md`, `prompts/review.md`, `prompts/editing.md`, Claude's drafts; review the instructions and tone.
@@ -93,7 +93,8 @@ Each file already has small, made-up sample data in its real format, so everythi
 - [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 - [ ] Dashboard card progress is fixed at 0% (`PROJECT_PROGRESS_PERCENT`, `apps/web/src/pages/DashboardPage.tsx`). Derive it from the agent conversation.
 - [ ] Pro upgrade entry point in the agent UI: a Starter → Pro upgrade with the Pro waitlist form (`ProWaitlistForm`, today only in `PaymentModal`).
-- [ ] **Green highlights are turned off:** the Advisor no longer offers `add_green_highlights` (`advisor/config.py`) and its step is out of `prompts/advisor.md`; the tool, the `green_highlight` stream event, `greenHighlights` on turns and the UI that sweeps them in are all still there. Decide whether to bring them back (add the tool back and restore the prompt step) or remove them completely.
+- [ ] **Green highlights are turned off:** the Advisor no longer offers `add_green_highlights` (`advisor/config.py`) and its step is out of `prompts/advisor.md`; the tool, the `green_highlight` stream event, `greenHighlights` on turns and the UI that sweeps them in are all still there. Decide whether to bring them back or remove them completely. Bringing them back: add them to the Advisor's output next to `updates` rather than offering the tool, which would cost a second model call per turn.
+- [ ] **Status while the Advisor is slow:** the bottom box shows only dots until the answer starts, and a reply that hears nothing for 20 seconds fails with "Something went wrong" (`STREAM_IDLE_MS` in `apps/web/src/lib/agent.ts`). Show a short status line after about 5 seconds of dots (e.g. "Still working on it…"), so the wait doesn't feel like silence. Copy goes in `constants/advisor.ts`.
 - [ ] Marketing copy still describes the survey, the equity calculator and inviting cofounders as collaborators (`PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
 
 ---

@@ -67,17 +67,17 @@ async def test_green_highlights_stream_once_each_when_complete_and_found_once() 
     ]
 
 
-async def test_red_highlights_stream_and_a_rejected_change_withdraws_them() -> None:
+async def test_red_highlights_stream_from_the_output_and_output_not_applied_withdraws_them() -> (
+    None
+):
     handler, events = parser()
-    change = {
-        "updates": [
-            status_update("company_2", "skipped"),
-            followup_update("f_park", "at a park"),
-            followup_update("f_gap", None),
-            followup_update("f_bad", "not in the reply"),
-        ]
-    }
-    await write_tool(handler, "t1", "update_checklist", change)
+    updates = [
+        status_update("company_2", "skipped"),
+        followup_update("f_park", "at a park"),
+        followup_update("f_gap", None),
+        followup_update("f_bad", "not in the reply"),
+    ]
+    await write_text(handler, advisor_json("f_park", updates=updates))
     assert drain(events) == [
         {
             "type": "red_highlight",
@@ -86,11 +86,13 @@ async def test_red_highlights_stream_and_a_rejected_change_withdraws_them() -> N
         }
     ]
 
-    await handler.on_tool_result("t1", is_error=True)
+    # Sent back to be rewritten: the next call starts by withdrawing them.
+    await handler.on_message_start()
     assert drain(events) == [{"type": "withdraw_red_highlights", "followupIds": ["f_park"]}]
 
 
 async def test_a_btw_streams_no_highlights() -> None:
     handler, events = parser("btw")
     await write_tool(handler, "t1", "add_green_highlights", {"quotes": ["middle school"]})
-    assert drain(events) == []
+    await write_text(handler, advisor_json(updates=[followup_update("f_park", "at a park")]))
+    assert [e["type"] for e in drain(events)] == []

@@ -170,27 +170,24 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
     client: httpx.AsyncClient, db: AsyncClient
 ) -> None:
     await client.post(SESSION, headers=headers())
-    use_model(
+    model = use_model(
         FakeModel(
             message(
-                tool_use("t1", "add_green_highlights", {"quotes": ["at a park", "middle school"]}),
-                tool_use(
-                    "t2",
-                    "update_checklist",
-                    {
-                        "updates": [
+                text(
+                    advisor_json(
+                        "f_idea",
+                        answer="That's a long friendship.",
+                        updates=[
                             followup_update(
                                 "f_idea",
                                 "talked about starting something for years",
                                 "Whose idea was it to actually start?",
                             ),
                             status_update("company_2", "skipped", "Covered here."),
-                        ]
-                    },
-                ),
-                stop_reason="tool_use",
-            ),
-            message(text(advisor_json("f_idea", answer="That's a long friendship."))),
+                        ],
+                    )
+                )
+            )
         )
     )
 
@@ -198,13 +195,8 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
 
     assert response.headers["content-type"].startswith("text/event-stream")
     stream = events(response)
-    assert [e["type"] for e in stream if e["type"] != "answer_delta"] == [
-        "green_highlight",
-        "green_highlight",
-        "red_highlight",
-        "done",
-    ]
-    assert stream[2] == {
+    assert [e["type"] for e in stream if e["type"] != "answer_delta"] == ["red_highlight", "done"]
+    assert stream[0] == {
         "type": "red_highlight",
         "followupId": "f_idea",
         "highlight": {
@@ -225,19 +217,18 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
         "sources": [],
     }
     assert stream[-1] == {"type": "done", "index": 0, "message": done_message}
+    # One model call: the checklist updates come in the output, not through a tool.
+    assert len(model.calls) == 1
 
     [turn] = await saved(db, "turns")
     assert (turn["kind"], turn["uid"], turn["screen"]) == ("turn", ADMIN, "screen_1")
     assert turn["reply"] == REPLY
-    assert turn["greenHighlights"] == [
-        {"text": "at a park", "start": 7, "end": 16},
-        {"text": "middle school", "start": 20, "end": 33},
-    ]
+    assert turn["greenHighlights"] == []
     assert turn["message"] == done_message
 
     [entry] = await saved(db, "transcript")
     replay = json.loads(entry["messages"])
-    assert [m["role"] for m in replay] == ["user", "assistant", "user", "assistant"]
+    assert [m["role"] for m in replay] == ["user", "assistant"]
     assert replay[0]["content"] == [{"type": "text", "text": REPLY}]
 
     saved_state = await state(db)
@@ -252,18 +243,8 @@ async def test_moving_on_opens_the_next_screen(client: httpx.AsyncClient, db: As
     first = await send(client, REPLY)
     assert events(first)[-1]["message"]["question"] == "Are you incorporated?"
 
-    model = use_model(
-        FakeModel(
-            message(
-                tool_use(
-                    "t1",
-                    "update_checklist",
-                    {"updates": [followup_update("f_x", "my idea")]},
-                ),
-                stop_reason="tool_use",
-            ),
-            message(text(advisor_json("f_x"))),
-        )
+    use_model(
+        FakeModel(message(text(advisor_json("f_x", updates=[followup_update("f_x", "my idea")]))))
     )
     second = await send(client, "It was my idea.", index=1)
 
@@ -273,7 +254,6 @@ async def test_moving_on_opens_the_next_screen(client: httpx.AsyncClient, db: As
     screens = (await state(db))["screens"]
     assert [(s["id"], s["question"]) for s in screens][1] == ("screen_2", "Are you incorporated?")
     assert screens[1]["followups"][0]["highlight"]["turn"] == 1
-    assert len(model.calls) == 2
 
 
 async def test_a_message_that_does_not_fit_is_rewritten(
@@ -282,13 +262,22 @@ async def test_a_message_that_does_not_fit_is_rewritten(
     await client.post(SESSION, headers=headers())
     model = use_model(
         FakeModel(
-            message(text(advisor_json("no_such_followup"))),
+            message(
+                text(
+                    advisor_json(
+                        "no_such_followup", updates=[followup_update("f_x", "middle school")]
+                    )
+                )
+            ),
             message(text(advisor_json(question="Are you incorporated?"))),
         )
     )
     response = await send(client, REPLY)
 
-    assert events(response)[-1]["message"]["type"] == "next_question"
+    stream = events(response)
+    assert [e["type"] for e in stream] == ["red_highlight", "withdraw_red_highlights", "done"]
+    assert stream[-1]["message"]["type"] == "next_question"
+    assert (await state(db))["screens"][0]["followups"] == []
     correction = model.calls[1]["messages"][-1]
     assert correction["role"] == "user"
     assert "no_such_followup is not an open follow-up" in correction["content"]

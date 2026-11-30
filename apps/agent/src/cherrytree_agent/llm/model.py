@@ -6,6 +6,7 @@ falls back to Anthropic's recommended model when a safety classifier declines.
 Usage and cost go to Langfuse.
 """
 
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any, Protocol
 
@@ -31,10 +32,6 @@ class StreamHandler(Protocol):
         """A tool call's input so far (the whole JSON written up to now, not a delta)."""
         ...
 
-    async def on_tool_result(self, tool_use_id: str, is_error: bool) -> None:
-        """One of our tools ran; an error result means none of its input was applied."""
-        ...
-
 
 class NoStream:
     """A `StreamHandler` for background runs, where nobody watches the text arrive."""
@@ -46,9 +43,6 @@ class NoStream:
         pass
 
     async def on_tool_input(self, tool_use_id: str, name: str, partial_json: str) -> None:
-        pass
-
-    async def on_tool_result(self, tool_use_id: str, is_error: bool) -> None:
         pass
 
 
@@ -151,8 +145,12 @@ async def call_model(
     )
     tool_inputs: dict[int, tuple[str, str, str]] = {}
     """Our tool calls being written, by block index: id, name and the input JSON so far."""
+    first_output: datetime | None = None
+    """When the model started writing (thinking included): Langfuse's time to first token."""
     async with _client().beta.messages.stream(**params) as stream:
         async for event in stream:
+            if first_output is None and event.type == "content_block_delta":
+                first_output = datetime.now(UTC)
             if event.type == "message_start":
                 await handler.on_message_start()
             elif event.type == "content_block_start" and event.content_block.type == "tool_use":
@@ -171,6 +169,7 @@ async def call_model(
     usage, cost = usage_and_cost(message)
     get_client().update_current_generation(
         model=message.model,
+        completion_start_time=first_output,
         model_parameters={"effort": settings.effort, "max_tokens": settings.max_tokens},
         input=[{"role": "system", "content": system}, *messages],
         output=message.to_dict()["content"],

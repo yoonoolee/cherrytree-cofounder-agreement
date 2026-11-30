@@ -110,9 +110,25 @@ describe('advisorOutputSchema as JSON Schema', () => {
     expect(Object.keys(jsonSchema.properties ?? {})).toEqual(jsonSchema.required);
   });
 
-  it('takes a turn message or a btw answer', () => {
-    expect(advisorOutputSchema.parse({ message }).message).toEqual(message);
+  it('takes checklist updates, then a turn message or a btw answer', () => {
+    const update = {
+      op: 'status',
+      id: 'company_1',
+      section: null,
+      text: null,
+      highlight: null,
+      status: 'done',
+      answer: 'Acme',
+    };
+    expect(advisorOutputSchema.parse({ updates: [update], message })).toEqual({
+      updates: [update],
+      message,
+    });
     const answer = { type: 'answer', text: 'Yes.', sources: [] };
-    expect(advisorOutputSchema.parse({ message: answer }).message).toEqual(answer);
+    expect(advisorOutputSchema.parse({ updates: [], message: answer }).message).toEqual(answer);
+    expect(Object.keys(z.toJSONSchema(advisorOutputSchema).properties ?? {})).toEqual([
+      'updates',
+      'message',
+    ]);
   });
 });
