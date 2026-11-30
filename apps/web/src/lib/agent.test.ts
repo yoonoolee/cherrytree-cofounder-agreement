@@ -164,6 +164,33 @@ describe('streamAdvisorTurn', () => {
     });
   });
 
+  it('gives up as temporary when nothing arrives for 20 seconds, pings included', async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      fetchMock.mockImplementation((_url, init) => {
+        signal = init?.signal ?? undefined;
+        // Connects, sends one ping, then hangs; aborting the request errors the body.
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(': ping\n\n'));
+            signal?.addEventListener('abort', () => controller.error(signal?.reason));
+          },
+        });
+        return Promise.resolve(new Response(body));
+      });
+      const run = collect();
+      const failed = expect(run).rejects.toEqual(new AgentError('temporary'));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await failed;
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects a malformed event', async () => {
     fetchMock.mockResolvedValue(sseResponse(['data: {"type":"nope"}\n\n']));
     await expect(collect()).rejects.toThrow();
