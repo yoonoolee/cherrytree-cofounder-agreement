@@ -1,15 +1,15 @@
 import { markSegments, type Mark } from '../../utils/highlights.ts';
 
-/** Each highlight's color is a background image, so it can fill in from the left. */
-const MARK_CLASS = {
-  kept: 'from-kept to-kept',
-  resolved: 'from-kept to-kept',
-  needs: 'from-needs to-needs',
+/** Each highlight's pen stroke (index.css), drawn as a background image so it can sweep in. */
+const PEN_CLASS = {
+  kept: 'pen-kept',
+  resolved: 'pen-kept',
+  needs: 'pen-needs',
 } as const;
 
 /**
- * A follow-up's number. Inside a highlight it takes the highlight's color (green once settled);
- * beside the follow-up question it is `large` and keeps the follow-up color.
+ * A follow-up's number, handwritten after its underline and `large` beside the follow-up question:
+ * red while the follow-up is open, green (`kept`) once it is settled.
  */
 export function NumberTag({
   number,
@@ -22,15 +22,13 @@ export function NumberTag({
   large?: boolean;
   className?: string;
 }) {
-  const size = large
-    ? 'mr-2.5 h-7 min-w-7 px-1.75 align-[4px] text-base'
-    : 'mr-1.5 h-6 min-w-6 px-1.25 align-[2px] text-sm';
-  const color = kept ? 'bg-kept text-kept-ink' : 'bg-needs text-needs-ink';
+  const size = large ? 'mr-3 text-[2rem] leading-[0.9]' : 'ml-1 text-[1.5rem] leading-0';
+  const color = kept ? 'text-kept-ink' : 'text-needs-ink';
   return (
     <span
       aria-hidden="true"
       data-number-tag
-      className={`inline-flex items-center justify-center rounded-md font-ui leading-none select-none ${size} ${color} ${className}`}
+      className={`shrink-0 font-hand font-semibold select-none ${size} ${color} ${className}`}
     >
       {number}
     </span>
@@ -39,20 +37,21 @@ export function NumberTag({
 
 /** A reply with the Advisor's highlights: green for facts, numbered red for open follow-ups. */
 function MarkedText({ text, marks }: { text: string; marks: readonly Mark[] }) {
-  return markSegments(text, marks).map((segment, i) =>
+  return markSegments(text, marks).map((segment) =>
     segment.mark ? (
+      // Keyed by place and mark, so a highlight already drawn is not redrawn when another arrives.
       <mark
-        key={i}
-        className={`rounded-[2px] bg-linear-to-r bg-left bg-no-repeat px-1 py-0.5 text-inherit box-decoration-clone ${MARK_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
+        key={`${segment.start}:${segment.mark.kind}:${segment.mark.start}`}
+        className={`pen-stroke bg-transparent pb-1 text-inherit box-decoration-clone ${PEN_CLASS[segment.mark.kind]} ${segment.mark.sweep ? 'animate-sweep' : ''}`}
       >
+        {segment.text}
         {segment.tagged && segment.mark.number !== undefined && (
           <NumberTag
             number={segment.mark.number}
             kept={segment.mark.kind !== 'needs'}
-            className={segment.mark.sweep ? 'animate-fade' : ''}
+            className={segment.mark.sweep ? 'animate-fade [animation-delay:550ms]' : ''}
           />
         )}
-        {segment.text}
       </mark>
     ) : (
       segment.text

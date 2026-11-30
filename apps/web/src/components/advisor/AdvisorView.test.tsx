@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   streamAdvisorTurn: vi.fn(),
   streamAdvisorBtw: vi.fn(),
   startDraft: vi.fn(),
+  glideScroll: vi.fn(),
 }));
 
 vi.mock('../../hooks/useAdvisor.ts', () => ({ useAdvisor: () => mocks.advisor }));
@@ -31,6 +32,7 @@ vi.mock('../LeavePrompt.tsx', () => ({
 }));
 
 vi.mock('../../lib/firebase.ts', () => ({ auth: {}, appCheck: null }));
+vi.mock('../../utils/glideScroll.ts', () => ({ glideScroll: mocks.glideScroll }));
 vi.mock('../../lib/agent.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/agent.ts')>()),
   streamAdvisorTurn: mocks.streamAdvisorTurn,
@@ -86,14 +88,16 @@ function sendReply(text: string) {
 }
 
 const markText = (text: string) =>
-  screen.getAllByText((_, el) => el?.tagName === 'MARK' && el.textContent?.endsWith(text) === true);
+  screen.getAllByText(
+    (_, el) => el?.tagName === 'MARK' && el.textContent?.startsWith(text) === true,
+  );
 
 const redMark = (text: string) =>
-  screen.queryAllByText((_, el) => el?.tagName === 'MARK' && el.textContent === `1${text}`);
+  screen.queryAllByText((_, el) => el?.tagName === 'MARK' && el.textContent === `${text}1`);
 
 /** The number tag beside a follow-up question, if it has one. */
 const numberBeside = (question: string) =>
-  screen.getByText(question).parentElement?.previousElementSibling?.textContent ?? null;
+  screen.getByText(question).parentElement?.previousElementSibling ?? null;
 
 beforeEach(() => {
   mocks.streamAdvisorTurn.mockReset();
@@ -110,15 +114,6 @@ describe('AdvisorView', () => {
     expect(screen.getByText(/not a law firm/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(screen.getByTestId('leave-prompt')).toHaveAttribute('data-when', 'false');
-  });
-
-  it("shows a question's context as its reply box placeholder", () => {
-    const state = makeAdvisorState();
-    const [first] = state.screens;
-    if (!first) throw new Error('expected a screen');
-    setData({ state: { ...state, screens: [{ ...first, context: 'Start wherever you like.' }] } });
-    render(ui());
-    expect(replyBox()).toHaveAttribute('placeholder', 'Start wherever you like.');
   });
 
   it('shows progress over every section from the section menu', () => {
@@ -149,13 +144,15 @@ describe('AdvisorView', () => {
     const { rerender } = render(ui());
     sendReply(REPLY);
 
-    await waitFor(() => expect(markText('Oakland')[0]).toHaveClass('from-kept', 'animate-sweep'));
-    // The second highlight arrived with the first; it sweeps in a moment later, then the answer.
+    await waitFor(() => expect(markText('Oakland')[0]).toHaveClass('pen-kept', 'animate-sweep'));
+    // The second highlight arrived with the first; it draws once the first has, then the answer.
     expect(redMark('in 2023')).toEqual([]);
     expect(screen.queryByText('Nice.')).toBeNull();
-    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('from-needs', 'animate-sweep'));
-    expect(markText('in 2023')[0]).toHaveTextContent('1in 2023');
-    expect(await screen.findByText('Nice.')).toBeInTheDocument();
+    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('pen-needs', 'animate-sweep'));
+    expect(markText('in 2023')[0]).toHaveTextContent('in 20231');
+    // The answer waits until the last highlight has finished drawing.
+    expect(screen.queryByText('Nice.')).toBeNull();
+    expect(await screen.findByText('Nice.', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(mocks.streamAdvisorTurn).toHaveBeenCalledWith(
       'org_1',
@@ -168,7 +165,7 @@ describe('AdvisorView', () => {
     oneReplyIn();
     rerender(ui());
     expect(screen.getByRole('heading', { name: 'What month in 2023?' })).toBeInTheDocument();
-    expect(numberBeside('What month in 2023?')).toBe('1');
+    expect(numberBeside('What month in 2023?')).toHaveTextContent('1');
     expect(screen.getAllByText('Nice.')).toHaveLength(1);
     expect(replyBox()).toHaveValue('');
   });
@@ -193,7 +190,7 @@ describe('AdvisorView', () => {
     expect(redMark('in 2023')).toEqual([]);
     expect(screen.queryByText('What month in 2023?')).toBeNull();
     expect(screen.getByRole('status')).toBeInTheDocument();
-    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('from-needs', 'animate-sweep'));
+    await waitFor(() => expect(markText('in 2023')[0]).toHaveClass('pen-needs', 'animate-sweep'));
     expect(await screen.findByText('What month in 2023?')).toBeInTheDocument();
   });
 
@@ -229,20 +226,43 @@ describe('AdvisorView', () => {
     render(ui());
 
     expect(screen.getByText('What month in 2023?')).toBeInTheDocument();
-    expect(markText('in 2023')[0]).toHaveClass('from-kept');
-    expect(markText('in 2023')[0]).toHaveTextContent('2in 2023');
-    expect(markText('climbing gym')[0]).toHaveClass('from-needs');
-    expect(markText('March')[0]).toHaveClass('from-kept');
+    expect(markText('in 2023')[0]).toHaveClass('pen-kept');
+    expect(markText('in 2023')[0]).toHaveTextContent('in 20232');
+    expect(markText('climbing gym')[0]).toHaveClass('pen-needs');
+    expect(markText('March')[0]).toHaveClass('pen-kept');
     expect(screen.getByRole('heading', { name: 'Who suggested it?' })).toBeInTheDocument();
-    expect(numberBeside('Who suggested it?')).toBe('1');
+    expect(numberBeside('Who suggested it?')).toHaveTextContent('1');
+  });
+
+  it('glides each new exchange up under the header, jumping to the latest one on open', async () => {
+    const jumps = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const when = makeFollowup('f_when', 'What month in 2023?', 'in 2023', { status: 'done' });
+    const who = makeFollowup('f_who', 'Who suggested it?', null, { status: 'current' });
+    setData({
+      state: withFollowups(makeAdvisorState({ turnCount: 2 }), 'screen_1', [when, who]),
+      turns: [
+        makeTurn(0, { message: makeMessage({ followupId: 'f_when' }) }),
+        makeTurn(1, { reply: 'March.', message: makeMessage({ followupId: 'f_who' }) }),
+      ],
+    });
+    const stream = controlledStream(mocks.streamAdvisorTurn, [
+      { type: 'answer_delta', text: 'Thanks.' },
+      { type: 'done', index: 2, message: makeMessage({ answer: 'Thanks.' }) },
+    ]);
+    render(ui());
+    expect(jumps).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'instant' }));
+    expect(mocks.glideScroll).not.toHaveBeenCalled();
+
+    sendReply('Avery did.');
+    await waitFor(() => expect(mocks.glideScroll).toHaveBeenCalledTimes(1));
+    expect(jumps).toHaveBeenCalledTimes(1);
+    await stream.release();
+    vi.restoreAllMocks();
   });
 
   it('asks a follow-up on something the replies left out without a number', () => {
     const when = makeFollowup('f_when', 'What month in 2023?', 'in 2023', { status: 'done' });
-    const office = {
-      ...makeFollowup('f_office', 'Where is the office?', null, { status: 'current' }),
-      context: 'Notices go to this address.',
-    };
+    const office = makeFollowup('f_office', 'Where is the office?', null, { status: 'current' });
     setData({
       state: withFollowups(makeAdvisorState({ turnCount: 2 }), 'screen_1', [when, office]),
       turns: [
@@ -252,10 +272,11 @@ describe('AdvisorView', () => {
     });
     render(ui());
 
-    expect(numberBeside('What month in 2023?')).toBe('1');
+    expect(numberBeside('What month in 2023?')).toHaveTextContent('1');
+    // Answered, so its number is green like its highlight.
+    expect(numberBeside('What month in 2023?')).toHaveClass('text-kept-ink');
     expect(screen.getByRole('heading', { name: 'Where is the office?' })).toBeInTheDocument();
     expect(numberBeside('Where is the office?')).toBeNull();
-    expect(replyBox()).toHaveAttribute('placeholder', 'Notices go to this address.');
   });
 
   it('shows a question with bullets as a list under it, and Shift+Enter adds a line', () => {
@@ -301,9 +322,7 @@ describe('AdvisorView', () => {
     render(ui());
 
     expect(screen.getByText('Co-workers often make strong cofounders.')).toBeInTheDocument();
-    expect(
-      screen.getByText("That's all we need here. Click Next to continue."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("That's all we need here.")).toBeInTheDocument();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -334,7 +353,7 @@ describe('AdvisorView', () => {
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('keeps the reply after a temporary failure and retries it', async () => {
+  it('keeps the reply after a temporary failure to send again', async () => {
     const failing = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'error', code: 'temporary' },
     ]);
@@ -348,7 +367,7 @@ describe('AdvisorView', () => {
     const stream = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'done', index: 0, message: makeMessage() },
     ]);
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await stream.release();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(mocks.streamAdvisorTurn).toHaveBeenLastCalledWith(
@@ -358,13 +377,12 @@ describe('AdvisorView', () => {
     );
   });
 
-  it('asks to rephrase after a refusal, without a retry button', async () => {
+  it('asks to rephrase after a refusal', async () => {
     const refused = controlledStream(mocks.streamAdvisorTurn, [{ type: 'error', code: 'refusal' }]);
     render(ui());
     sendReply('Something odd');
     await refused.release();
     expect(await screen.findByRole('alert')).toHaveTextContent('Try rephrasing your message.');
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(replyBox()).toHaveValue('Something odd');
   });
 

@@ -38,17 +38,22 @@ function stream(events: AdvisorStreamEvent[]) {
 }
 
 describe('useAdvisorTurn', () => {
-  it('collects highlights and the answer, and drops withdrawn red highlights', async () => {
+  it('collects highlights and the answer, and drops the highlights it withdraws', async () => {
     const red = (followupId: string, start: number) => ({
       type: 'red_highlight' as const,
       followupId,
       highlight: { turn: 0, text: 'x', start, end: start + 1 },
     });
+    const green = (start: number) => ({
+      type: 'green_highlight' as const,
+      highlight: { text: 'x', start, end: start + 1 },
+    });
     stream([
-      { type: 'green_highlight', highlight: { text: 'We', start: 0, end: 2 } },
+      green(0),
       red('f_a', 3),
+      { type: 'withdraw_highlights' },
+      green(1),
       red('f_b', 5),
-      { type: 'withdraw_red_highlights', followupIds: ['f_a'] },
       { type: 'answer_delta', text: 'Nice ' },
       { type: 'answer_delta', text: 'to hear.' },
       { type: 'done', index: 0, message: makeMessage() },
@@ -65,7 +70,7 @@ describe('useAdvisorTurn', () => {
       index: 0,
       screen: 'screen_1',
       reply: 'We met.',
-      greenHighlights: [{ text: 'We', start: 0, end: 2 }],
+      greenHighlights: [{ text: 'x', start: 1, end: 2 }],
       redHighlights: [{ followupId: 'f_b' }],
       answer: 'Nice to hear.',
       saved: true,

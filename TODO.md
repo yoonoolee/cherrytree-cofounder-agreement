@@ -28,8 +28,8 @@ Outstanding tasks for the Cherrytree platform.
 
 ### Dev-only test shortcuts
 
-- [ ] The interview's **Skip to the end** button is for testing on localhost and dev only. It shows only in dev builds (`env.devTools`), and its agent endpoint returns 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
-- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts`, `UseLatestInterview.tsx` and its line in `AdvisorView.tsx`.
+- [ ] The interview's **Skip to the end** and **Reset** buttons (`DevTools.tsx`) are for testing on localhost and dev only. They show only in dev builds (`env.devTools`), and their agent endpoints return 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
+- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts` and its button in `DevTools.tsx`.
 
 ### Stripe go-live (prod is on test mode today)
 
@@ -54,7 +54,7 @@ Anyone with Firebase CLI auth can run `firebase deploy --project cherrytree-cofo
 
 ### Prerender the marketing pages
 
-Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/attorney`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
+Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
 
 ---
 
@@ -81,7 +81,7 @@ Each file already has small, made-up sample data in its real format, so everythi
 
 - [ ] **Interview:** `content/interview.json` has all 8 phases. Review the wording.
 - [ ] **Keep existing interviews on the latest `interview.json`** (before launch): when the template changes, update every project's copy of it, keeping the answers recorded so far. Record the version each project's copy is on (like the draft's `templateVersion`). Needs: a stable `id` per item in `interview.json`, so a reworded item keeps its answer (matching on wording loses it); a server-side update run on deploy; and a decision on interviews that have ended or already have a draft. Replaces the ad hoc **Use latest interview** dev button.
-- [ ] **Advisor system prompt and tool descriptions:** `prompts/advisor.md`, `tools/checklist.py`. Being reviewed; check the tone and wording.
+- [ ] **Advisor system prompt:** `prompts/advisor.md` (its Response format section documents the checklist updates). Being reviewed; check the tone and wording.
 - [ ] **RAG content and store:** `content/rag_seed.json`. Sample: 5 chunks. Choose the vector store; it loads the same chunks.
 - [ ] **Agreement template:** `content/agreement-template.md`. Sample: a short generic two-founder agreement, 14 sections.
 - [ ] **Drafting and Review system prompts:** `prompts/drafting.md`, `prompts/review.md`, `prompts/editing.md`, Claude's drafts; review the instructions and tone.
@@ -93,7 +93,8 @@ Each file already has small, made-up sample data in its real format, so everythi
 - [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 - [ ] Dashboard card progress is fixed at 0% (`PROJECT_PROGRESS_PERCENT`, `apps/web/src/pages/DashboardPage.tsx`). Derive it from the agent conversation.
 - [ ] Pro upgrade entry point in the agent UI: a Starter → Pro upgrade with the Pro waitlist form (`ProWaitlistForm`, today only in `PaymentModal`).
-- [ ] Marketing copy still describes the survey and inviting cofounders as collaborators (`LandingPage`, `PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
+- [ ] **Status while the Advisor is slow:** the bottom box shows only dots until the answer starts, and a reply that hears nothing for 20 seconds fails with "Something went wrong" (`STREAM_IDLE_MS` in `apps/web/src/lib/agent.ts`). Show a short status line after about 5 seconds of dots (e.g. "Still working on it…"), so the wait doesn't feel like silence. Copy goes in `constants/advisor.ts`.
+- [ ] Marketing copy still describes the survey, the equity calculator and inviting cofounders as collaborators (`PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
 
 ---
 

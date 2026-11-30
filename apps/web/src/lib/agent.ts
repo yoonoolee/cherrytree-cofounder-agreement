@@ -124,41 +124,73 @@ export async function startAdvisorSession(projectId: string): Promise<AdvisorSes
 }
 
 /**
+ * The service pings an open stream every 15 seconds (FastAPI's SSE keep-alive), so a missed ping
+ * plus some slack, with nothing at all arriving, means the connection or the service is gone.
+ */
+const STREAM_IDLE_MS = 20_000;
+
+/**
  * Runs one Advisor turn or btw, yielding its events in order up to its done event. Aborting
- * `signal` closes the stream, which cancels the run on the server: nothing is saved.
+ * `signal` closes the stream, which cancels the run on the server: nothing is saved. A run that
+ * goes quiet for `STREAM_IDLE_MS` is aborted the same way and fails as `temporary`.
  */
 async function* streamAdvisorRun(
   path: string,
   request: unknown,
   signal?: AbortSignal,
 ): AsyncGenerator<AdvisorRunEvent> {
-  const response = await post(path, request, signal);
-  if (!response.body) throw new AgentError('temporary');
-
-  const reader = response.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream())
-    .getReader();
+  const idle = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const heardFrom = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => idle.abort(), STREAM_IDLE_MS);
+  };
+  const runSignal = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal;
+  heardFrom();
   try {
-    for (;;) {
-      let chunk: ReadableStreamReadResult<{ data: string }>;
-      try {
-        chunk = await reader.read();
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        throw new AgentError('temporary');
-      }
-      // The service always ends with a done event or `error`; a stream that just stops was cut off.
-      if (chunk.done) throw new AgentError('temporary');
+    const response = await post(path, request, runSignal);
+    if (!response.body) throw new AgentError('temporary');
 
-      const event = advisorStreamEventSchema.parse(JSON.parse(chunk.value.data));
-      if (event.type === 'error') throw new AgentError(event.code);
-      yield event;
-      if (event.type === 'done' || event.type === 'btw_done') return;
+    const reader = response.body
+      .pipeThrough(
+        new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+          transform(chunk, controller) {
+            heardFrom();
+            controller.enqueue(chunk);
+          },
+        }),
+      )
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(new EventSourceParserStream())
+      .getReader();
+    try {
+      for (;;) {
+        let chunk: ReadableStreamReadResult<{ data: string }>;
+        try {
+          chunk = await reader.read();
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          throw new AgentError('temporary');
+        }
+        // The service always ends with a done event or `error`; a stream that just stops was cut
+        // off.
+        if (chunk.done) throw new AgentError('temporary');
+
+        const event = advisorStreamEventSchema.parse(JSON.parse(chunk.value.data));
+        if (event.type === 'error') throw new AgentError(event.code);
+        yield event;
+        if (event.type === 'done' || event.type === 'btw_done') return;
+      }
+    } finally {
+      // Cancelling propagates through the pipes to the body, so an early exit closes the
+      // connection.
+      await reader.cancel().catch(() => {});
     }
+  } catch (error) {
+    if (idle.signal.aborted && !signal?.aborted) throw new AgentError('temporary');
+    throw error;
   } finally {
-    // Cancelling propagates through the pipes to the body, so an early exit closes the connection.
-    await reader.cancel().catch(() => {});
+    clearTimeout(idleTimer);
   }
 }
 
@@ -188,6 +220,11 @@ export async function startDraft(projectId: string): Promise<StartDraftResponse>
 /** Dev and local only: ends the interview with the answers given so far. */
 export async function skipInterview(projectId: string): Promise<void> {
   await post(`${advisorPath(projectId)}/skip`, {});
+}
+
+/** Dev and local only: deletes the interview and draft and opens a fresh interview. */
+export async function resetProject(projectId: string): Promise<void> {
+  await post(`${projectPath(projectId)}/reset`, {});
 }
 
 /** Ad hoc, dev and local only: moves the interview onto the current `interview.json`. */

@@ -17,8 +17,10 @@ export interface Mark {
 
 export interface TextSegment {
   text: string;
+  /** Where it starts in the text: with its mark, a key that stays put as other marks arrive. */
+  start: number;
   mark: Mark | null;
-  /** The first segment of a numbered mark, where its number shows. */
+  /** The last segment of a numbered mark, where its number shows. */
   tagged: boolean;
 }
 
@@ -38,15 +40,18 @@ export function markSegments(text: string, marks: readonly Mark[]): TextSegment[
   }
 
   const segments: TextSegment[] = [];
-  const tagged = new Set<Mark>();
   let start = 0;
   for (let i = 1; i <= text.length; i++) {
     if (i < text.length && owner[i] === owner[start]) continue;
-    const mark = owner[start] ?? null;
-    const first = mark?.number !== undefined && !tagged.has(mark);
-    if (first) tagged.add(mark);
-    segments.push({ text: text.slice(start, i), mark, tagged: first });
+    segments.push({ text: text.slice(start, i), start, mark: owner[start] ?? null, tagged: false });
     start = i;
+  }
+  const tagged = new Set<Mark>();
+  for (const segment of segments.toReversed()) {
+    const { mark } = segment;
+    if (mark?.number === undefined || tagged.has(mark)) continue;
+    tagged.add(mark);
+    segment.tagged = true;
   }
   return segments;
 }

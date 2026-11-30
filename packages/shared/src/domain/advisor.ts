@@ -61,8 +61,8 @@ export type ChecklistSection = z.infer<typeof checklistSectionSchema>;
 
 /**
  * The interview in the repo (`content/interview.json`). Its checklist is copied into
- * `AdvisorState.sections` when a project's first session opens; the section guides and item notes
- * go to the Advisor's system prompt.
+ * `AdvisorState.sections` when a project's first session opens; the section guides, item notes
+ * and tips go to the Advisor's system prompt.
  */
 export const interviewSchema = z.object({
   /** The first screen's question, shown before the Advisor has run. */
@@ -72,7 +72,14 @@ export const interviewSchema = z.object({
       id: z.string(),
       name: z.string(),
       guide: z.string(),
-      checklist: z.array(z.object({ item: z.string(), notes: z.string().optional() })),
+      checklist: z.array(
+        z.object({
+          item: z.string(),
+          notes: z.string().optional(),
+          /** Defaults and examples, shared only when the user asks or seems unsure. */
+          tips: z.string().optional(),
+        }),
+      ),
     }),
   ),
 });
@@ -91,8 +98,6 @@ export type FollowupStatus = z.infer<typeof followupStatusSchema>;
 export const followupSchema = z.object({
   id: z.string(),
   text: z.string(),
-  /** What supports the question (why it matters, background, a tip), shown in the answer box. */
-  context: z.string().nullable().optional(),
   status: followupStatusSchema,
   /**
    * The words in a reply it asks about, shown as a numbered red highlight; asked before any
@@ -108,8 +113,6 @@ export const screenSchema = z.object({
   /** The section it belongs to. */
   section: z.string(),
   question: z.string(),
-  /** What supports the question (why it matters, background, a tip), shown in the answer box. */
-  context: z.string().nullable().optional(),
   followups: z.array(followupSchema),
 });
 export type Screen = z.infer<typeof screenSchema>;
@@ -155,8 +158,6 @@ export const advisorMessageSchema = z.object({
   type: advisorMessageTypeSchema,
   /** The new screen's question, for `next_question` and `next_section`. */
   question: z.string().nullable(),
-  /** What supports the new screen's question, shown in its answer box. */
-  context: z.string().nullable(),
   /** The follow-up asked on this screen, for `followup`. */
   followupId: z.string().nullable(),
   /** The Advisor's reply to anything the user asked in their reply, shown before the question. */
@@ -173,8 +174,30 @@ export const btwMessageSchema = z.object({
 });
 export type BtwMessage = z.infer<typeof btwMessageSchema>;
 
-/** The model's structured output: one schema for turns and btws, so both share the cache. */
+/**
+ * One change to the checklist or the screen's follow-ups. Every property is required, null where
+ * its `op` doesn't use it, as structured output requires.
+ */
+export const checklistUpdateSchema = z.object({
+  op: z.enum(['add_item', 'add_followup', 'status']),
+  id: z.string(),
+  section: z.string().nullable(),
+  text: z.string().nullable(),
+  highlight: z.string().nullable(),
+  status: checklistStatusSchema.nullable(),
+  answer: z.string().nullable(),
+});
+export type ChecklistUpdate = z.infer<typeof checklistUpdateSchema>;
+
+/**
+ * The model's structured output: one schema for turns and btws, so both share the cache.
+ * `greenHighlights` quotes the facts the turn's reply settles; a quote not found exactly once in it
+ * is left out. A turn's `updates` apply in order before its message, all or none. A btw's
+ * highlights and updates are empty. Both come first, so the highlights stream before the answer.
+ */
 export const advisorOutputSchema = z.object({
+  greenHighlights: z.array(z.string()),
+  updates: z.array(checklistUpdateSchema),
   message: z.union([advisorMessageSchema, btwMessageSchema]),
 });
 export type AdvisorOutput = z.infer<typeof advisorOutputSchema>;

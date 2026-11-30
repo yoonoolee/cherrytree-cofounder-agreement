@@ -1,11 +1,10 @@
-import json
 from typing import Any
 
 import pytest
 
 from cherrytree_agent.advisor.config import ADVISOR
 from cherrytree_agent.advisor.interview import initial_state
-from cherrytree_agent.advisor.working_state import AdvisorWorkingState
+from cherrytree_agent.advisor.working_state import AdvisorWorkingState, render_checklist
 from cherrytree_agent.llm.loop import (
     IncompleteResponseError,
     RefusalError,
@@ -13,7 +12,7 @@ from cherrytree_agent.llm.loop import (
     run_agent,
 )
 from cherrytree_agent.tools.context import ToolContext
-from tests.helpers import FakeModel, RecordingHandler, message, status_update, text, tool_use
+from tests.helpers import FakeModel, RecordingHandler, message, text, tool_use
 
 USER = {"role": "user", "content": [{"type": "text", "text": "We met in 2011."}]}
 
@@ -43,43 +42,38 @@ async def run(
 
 async def test_runs_tools_until_the_model_answers() -> None:
     ctx = context()
-    handler = RecordingHandler()
-    change = {"updates": [status_update("company_2", "skipped")]}
     model = FakeModel(
-        message(tool_use("t1", "update_checklist", change), stop_reason="tool_use"),
+        message(tool_use("t1", "read_project", {"part": "checklist"}), stop_reason="tool_use"),
         message(text('{"done": true}')),
     )
-    result = await run(model, ctx, handler)
+    result = await run(model, ctx)
 
     assert ctx.advisor is not None
-    assert ctx.advisor.sections[0].checklist[1].status == "skipped"
-    assert handler.tool_results == {"t1": False}
-    assert handler.tool_inputs["t1"] == json.dumps(change)
     assert [m["role"] for m in result.messages] == ["user", "assistant", "user", "assistant"]
-    assert result.messages[2]["content"][0]["tool_use_id"] == "t1"
-    assert "is_error" not in result.messages[2]["content"][0]
+    [tool_result] = result.messages[2]["content"]
+    assert tool_result["tool_use_id"] == "t1"
+    assert "is_error" not in tool_result
+    assert tool_result["content"] == render_checklist(ctx.advisor.sections)
     assert result.text == '{"done": true}'
     # The second call sees the tool result.
     assert model.calls[1]["messages"][-1]["content"][0]["type"] == "tool_result"
 
 
 async def test_tool_errors_go_back_to_the_model() -> None:
-    handler = RecordingHandler()
     model = FakeModel(
         message(
-            tool_use("t1", "update_checklist", {"updates": [status_update("nope", "done")]}),
-            tool_use("t2", "update_checklist", {"bad": "input"}),
+            tool_use("t1", "withdraw_edit", {"edit": "e1"}),
+            tool_use("t2", "read_project", {"bad": "input"}),
             tool_use("t3", "no_such_tool", {}),
             stop_reason="tool_use",
         ),
         message(text("{}")),
     )
-    result = await run(model, handler=handler)
+    result = await run(model)
     results = result.messages[2]["content"]
     assert [r["tool_use_id"] for r in results] == ["t1", "t2", "t3"]
     assert all(r["is_error"] for r in results)
-    assert handler.tool_results == {"t1": True, "t2": True, "t3": True}
-    assert "Unknown id" in results[0]["content"]
+    assert "no draft" in results[0]["content"]
     assert "Invalid input" in results[1]["content"]
     assert "Unknown tool" in results[2]["content"]
 

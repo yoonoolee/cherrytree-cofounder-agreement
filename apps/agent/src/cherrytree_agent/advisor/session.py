@@ -1,13 +1,21 @@
-"""Starting the Advisor (the project's state starts from `content/interview.json`), and ending it
-early for testing."""
+"""Starting the Advisor (the project's state starts from `content/interview.json`), and, for
+testing, ending it early or starting the project over."""
 
 from datetime import UTC, datetime
 
-from google.cloud.firestore import AsyncClient, AsyncTransaction, async_transactional
+from google.cloud.firestore import (
+    DELETE_FIELD,
+    AsyncClient,
+    AsyncTransaction,
+    async_transactional,
+)
 
 from cherrytree_agent.advisor.interview import initial_state
 from cherrytree_agent.contracts.models import AdvisorState
-from cherrytree_agent.firebase import advisor_state_ref, read, to_firestore
+from cherrytree_agent.firebase import advisor_state_ref, project_ref, read, to_firestore
+
+AGENT_DATA = ("turns", "transcript", "draft", "threads", "edits")
+"""Everything the agents saved under a project, besides the Advisor's state."""
 
 
 class InterviewNotOpenError(Exception):
@@ -41,3 +49,14 @@ async def end_interview(db: AsyncClient, project_id: str) -> None:
         transaction.update(ref, {"complete": True, "updatedAt": datetime.now(UTC)})
 
     await end(db.transaction())
+
+
+async def reset_project(db: AsyncClient, project_id: str) -> None:
+    """Starts the project over: deletes everything the agents saved, then opens a fresh interview
+    on the current `interview.json`. The state is replaced last, so the open screen goes straight
+    from the old interview to the new one."""
+    project = project_ref(db, project_id)
+    for collection in AGENT_DATA:
+        await db.recursive_delete(project.collection(collection))
+    await project.update({"draftStatus": None, "draftStartedAt": DELETE_FIELD})
+    await advisor_state_ref(db, project_id).set(to_firestore(initial_state()))

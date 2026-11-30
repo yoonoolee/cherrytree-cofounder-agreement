@@ -8,7 +8,7 @@ from typing import Any
 from anthropic import transform_schema
 from pydantic import BaseModel
 
-from cherrytree_agent.tools import checklist, draft, project, rag
+from cherrytree_agent.tools import draft, project, rag
 from cherrytree_agent.tools.context import ToolContext
 
 
@@ -18,40 +18,20 @@ class Tool[I: BaseModel]:
     description: str
     input_model: type[I]
     run: Callable[[ToolContext, I], Awaitable[str]]
-    eager_input_streaming: bool = False
-    """Stream the input as it is written (the Advisor shows highlights from it live). The API
-    then skips its own input validation, so the loop's model validation is what checks it."""
 
     def definition(self) -> dict[str, Any]:
         # `strict` guarantees schema-valid input; the model is validated again before running.
-        definition: dict[str, Any] = {
+        return {
             "name": self.name,
             "description": self.description,
             "input_schema": transform_schema(self.input_model),
             "strict": True,
         }
-        if self.eager_input_streaming:
-            definition["eager_input_streaming"] = True
-        return definition
 
 
 TOOLS: dict[str, Tool[Any]] = {
     tool.name: tool
     for tool in [
-        Tool(
-            "add_green_highlights",
-            checklist.ADD_GREEN_HIGHLIGHTS_DESCRIPTION,
-            checklist.AddGreenHighlightsInput,
-            checklist.add_green_highlights,
-            eager_input_streaming=True,
-        ),
-        Tool(
-            "update_checklist",
-            checklist.UPDATE_CHECKLIST_DESCRIPTION,
-            checklist.UpdateChecklistInput,
-            checklist.update_checklist,
-            eager_input_streaming=True,
-        ),
         Tool(
             "read_project",
             project.READ_PROJECT_DESCRIPTION,

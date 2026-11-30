@@ -106,7 +106,6 @@ class Followup(BaseModel):
     )
     id: str
     text: str
-    context: str | None = None
     status: FollowupStatus
     highlight: TurnHighlight | None
 
@@ -119,7 +118,6 @@ class Screen(BaseModel):
     id: str
     section: str
     question: str
-    context: str | None = None
     followups: list[Followup]
 
 
@@ -130,6 +128,7 @@ class InterviewItem(BaseModel):
     )
     item: str
     notes: str | None = None
+    tips: str | None = None
 
 
 class AdvisorState(BaseModel):
@@ -151,7 +150,6 @@ class AdvisorMessage(BaseModel):
     )
     type: Literal["followup", "next_question", "next_section", "interview_complete"]
     question: str | None
-    context: str | None
     followup_id: Annotated[str | None, Field(alias="followupId")]
     answer: str | None
     sources: list[WebSource]
@@ -167,11 +165,27 @@ class BtwMessage(BaseModel):
     sources: list[WebSource]
 
 
+class ChecklistUpdate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    op: Literal["add_item", "add_followup", "status"]
+    id: str
+    section: str | None
+    text: str | None
+    highlight: str | None
+    status: ChecklistStatus | None
+    answer: str | None
+
+
 class AdvisorOutput(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
+    green_highlights: Annotated[list[str], Field(alias="greenHighlights")]
+    updates: list[ChecklistUpdate]
     message: AdvisorMessage | BtwMessage
 
 
@@ -480,13 +494,12 @@ class AdvisorRedHighlightEvent(BaseModel):
     highlight: TurnHighlight
 
 
-class AdvisorWithdrawRedHighlightsEvent(BaseModel):
+class AdvisorWithdrawHighlightsEvent(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
-    type: Literal["withdraw_red_highlights"]
-    followup_ids: Annotated[list[str], Field(alias="followupIds")]
+    type: Literal["withdraw_highlights"]
 
 
 class AdvisorAnswerDeltaEvent(BaseModel):
@@ -560,7 +573,7 @@ type DraftDocumentRequest = DraftFromMarkdownRequest | DraftApplyReviewRequest
 type AdvisorStreamEvent = (
     AdvisorGreenHighlightEvent
     | AdvisorRedHighlightEvent
-    | AdvisorWithdrawRedHighlightsEvent
+    | AdvisorWithdrawHighlightsEvent
     | AdvisorAnswerDeltaEvent
     | AdvisorDoneEvent
     | AdvisorBtwDoneEvent

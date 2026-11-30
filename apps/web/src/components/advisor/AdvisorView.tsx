@@ -1,14 +1,12 @@
 import { useCallback, useState } from 'react';
-import { flushSync } from 'react-dom';
 
 import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
 import BottomBox, { type BottomBoxContent } from './BottomBox.tsx';
 import BtwPopup from './BtwPopup.tsx';
+import DevTools from './DevTools.tsx';
 import ScreenThread, { type SelectedText } from './ScreenThread.tsx';
 import SectionMenu from './SectionMenu.tsx';
-import SkipToEnd from './SkipToEnd.tsx';
-import UseLatestInterview from './UseLatestInterview.tsx';
 import StartDraftButton from '../draft/StartDraftButton.tsx';
 import LeavePrompt from '../LeavePrompt.tsx';
 import ProjectLayout from '../ProjectLayout.tsx';
@@ -24,29 +22,23 @@ import { env } from '../../lib/env.ts';
 import {
   advisorProgress,
   advisorView,
-  findFollowup,
+  followupText,
   numberHighlights,
 } from '../../utils/advisorScreen.ts';
+import { withViewTransition } from '../../utils/viewTransition.ts';
 
-/** How far apart a reply's highlights start sweeping in (each sweep: `--animate-sweep`). */
-const HIGHLIGHT_GAP_MS = 450;
+/**
+ * How far apart a reply's highlights start drawing in: each once the one before has finished
+ * (`--animate-sweep`) and a beat has passed.
+ */
+const HIGHLIGHT_GAP_MS = 900;
 
 const greenKey = (turn: number, { start, end }: { start: number; end: number }) =>
   `green:${turn}:${start}:${end}`;
 const redKey = (turn: number, { followupId }: { followupId: string }) =>
   `red:${turn}:${followupId}`;
-
-/**
- * Runs `update` as a view transition where the browser supports it: by default the first reply
- * slides up into the thread; `next-screen` (index.css) slides the screen out to the left.
- */
-function withViewTransition(update: () => void, type?: 'next-screen') {
-  if (typeof document.startViewTransition !== 'function') {
-    update();
-    return;
-  }
-  document.startViewTransition({ update: () => flushSync(update), types: type ? [type] : [] });
-}
+/** Let through one gap after the last highlight: it has finished drawing. */
+const drawnKey = (turn: number) => `drawn:${turn}`;
 
 /**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
@@ -55,14 +47,16 @@ function withViewTransition(update: () => void, type?: 'next-screen') {
  */
 function AdvisorView({ projectId }: { projectId: string }) {
   const advisor = useAdvisor(projectId);
-  const { live, error, send } = useAdvisorTurn(projectId);
+  const { live, error, send, clear } = useAdvisorTurn(projectId);
   const btws = useAdvisorBtw(projectId);
-  // A turn's highlights often stream in together; they show one by one.
+  // A turn's highlights often stream in together; they draw one by one, green then red. The
+  // output has every highlight before the answer, so once the answer starts no more are coming.
   const shownHighlights = useStaggered(
     live
       ? [
           ...live.greenHighlights.map((h) => greenKey(live.index, h)),
           ...live.redHighlights.map((r) => redKey(live.index, r)),
+          ...(live.answer || live.saved ? [drawnKey(live.index)] : []),
         ]
       : [],
     HIGHLIGHT_GAP_MS,
@@ -118,7 +112,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
   const liveTurn =
     live && live.screen === screen.id && !turns.some((t) => t.index === live.index) ? live : null;
   const busy = liveTurn !== null || btws.btw?.status === 'streaming';
-  // This tab's latest turn on this screen, saved or not: its highlights sweep in one by one.
+  // This tab's latest turn on this screen, saved or not: its highlights draw in one by one.
   const sweeping = live?.screen === screen.id ? live : null;
   const sweepingGreen =
     sweeping?.greenHighlights.filter((h) => shownHighlights.has(greenKey(sweeping.index, h))) ?? [];
@@ -129,10 +123,8 @@ function AdvisorView({ projectId }: { projectId: string }) {
       .filter((r) => !shownHighlights.has(redKey(sweeping.index, r)))
       .map((r) => r.followupId),
   );
-  // Highlights come first: the response shows once every highlight has started sweeping in.
-  const highlightsIn =
-    !sweeping ||
-    (sweepingGreen.length === sweeping.greenHighlights.length && waitingRed.size === 0);
+  // Highlights come first: the response shows once the last one has finished drawing.
+  const highlightsIn = !sweeping || shownHighlights.has(drawnKey(sweeping.index));
   const { highlights, numberOf } = numberHighlights(
     screen.followups.filter((f) => !waitingRed.has(f.id)),
     sweepingRed,
@@ -142,7 +134,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
     const sent = send(screen.id, reply.trim(), state.turnCount);
     void sent.then((ok) => ok && setReply(''));
   };
-  const submitFirstReply = () => withViewTransition(submit);
+  const submitWithTransition = () => withViewTransition(submit, 'reply');
 
   const last = screen.turns.at(-1);
   let box: BottomBoxContent | null = null;
@@ -160,36 +152,38 @@ function AdvisorView({ projectId }: { projectId: string }) {
         }, 'next-screen'),
     };
   } else if (last?.message.followupId) {
-    const followup = findFollowup(state, last.message.followupId);
     box = {
       kind: 'followup',
       message: last.message,
-      question: followup?.text ?? null,
-      context: followup?.context ?? null,
+      question: followupText(state, last.message.followupId),
       number: numberOf(last.message.followupId),
       value: reply,
       onChange: setReply,
-      onSubmit: submit,
+      onSubmit: submitWithTransition,
     };
   }
 
   const errorAlert = error && (
-    <div role="alert" className="mt-4 flex items-center gap-4 text-sm text-danger">
-      <p>{advisorErrorMessage(error.code, error.retryAfterSeconds)}</p>
-      {error.code === 'temporary' && (
-        <button type="button" onClick={submit} className="underline">
-          Retry
-        </button>
-      )}
-    </div>
+    <p role="alert" className="mt-4 text-sm text-danger">
+      {advisorErrorMessage(error.code, error.retryAfterSeconds)}
+    </p>
   );
 
   return (
     <ProjectLayout
+      pinHeader
       nav={
         <div className="flex items-center gap-4">
-          {env.devTools && <UseLatestInterview projectId={projectId} />}
-          {env.devTools && <SkipToEnd projectId={projectId} />}
+          {env.devTools && (
+            <DevTools
+              projectId={projectId}
+              onReset={() => {
+                clear();
+                setReply('');
+                setMovedOn(null);
+              }}
+            />
+          )}
           <SectionMenu
             sectionName={screen.sectionName}
             progress={advisorProgress(state, screen.sectionName)}
@@ -203,10 +197,9 @@ function AdvisorView({ projectId }: { projectId: string }) {
         <>
           <AskView
             question={screen.question}
-            context={screen.context ?? null}
             value={reply}
             onChange={setReply}
-            onSubmit={submitFirstReply}
+            onSubmit={submitWithTransition}
           />
           {errorAlert}
         </>

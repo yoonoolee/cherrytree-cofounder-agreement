@@ -28,7 +28,6 @@ const item = {
 const message = {
   type: 'followup',
   question: null,
-  context: null,
   followupId: 'f_idea',
   answer: null,
   sources: [],
@@ -107,20 +106,30 @@ describe('advisorTurnSchema', () => {
 describe('advisorOutputSchema as JSON Schema', () => {
   it('requires every message property, so structured output keeps the streaming order', () => {
     const jsonSchema = z.toJSONSchema(advisorMessageSchema);
-    expect(jsonSchema.required).toEqual([
-      'type',
-      'question',
-      'context',
-      'followupId',
-      'answer',
-      'sources',
-    ]);
+    expect(jsonSchema.required).toEqual(['type', 'question', 'followupId', 'answer', 'sources']);
     expect(Object.keys(jsonSchema.properties ?? {})).toEqual(jsonSchema.required);
   });
 
-  it('takes a turn message or a btw answer', () => {
-    expect(advisorOutputSchema.parse({ message }).message).toEqual(message);
+  it('takes green highlights and checklist updates, then a turn message or a btw answer', () => {
+    const update = {
+      op: 'status',
+      id: 'company_1',
+      section: null,
+      text: null,
+      highlight: null,
+      status: 'done',
+      answer: 'Acme',
+    };
+    const output = { greenHighlights: ['Acme'], updates: [update], message };
+    expect(advisorOutputSchema.parse(output)).toEqual(output);
     const answer = { type: 'answer', text: 'Yes.', sources: [] };
-    expect(advisorOutputSchema.parse({ message: answer }).message).toEqual(answer);
+    expect(
+      advisorOutputSchema.parse({ greenHighlights: [], updates: [], message: answer }).message,
+    ).toEqual(answer);
+    expect(Object.keys(z.toJSONSchema(advisorOutputSchema).properties ?? {})).toEqual([
+      'greenHighlights',
+      'updates',
+      'message',
+    ]);
   });
 });

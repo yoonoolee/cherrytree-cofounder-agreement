@@ -14,7 +14,7 @@ class ToolContext:
     db: AsyncClient
     project_id: str
     advisor: AdvisorWorkingState | None = None
-    """The Advisor's checklist, screens and highlights as this turn or btw changes them."""
+    """The Advisor's checklist and screens as this turn or btw has them."""
     draft: WorkingDraft | None = None
     """The first draft the Review Agent checks, with the edits and threads it proposes."""
 

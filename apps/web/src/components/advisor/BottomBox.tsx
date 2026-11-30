@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { ADVISOR_REPLY_MAX_LENGTH, type AdvisorMessage } from '@cherrytree/shared';
 
 import AdvisorText from './AdvisorText.tsx';
@@ -20,8 +20,6 @@ export type BottomBoxContent =
       kind: 'followup';
       message: AdvisorMessage;
       question: string | null;
-      /** What supports the question, shown as the reply box's placeholder. */
-      context: string | null;
       number: number | undefined;
       value: string;
       onChange: (value: string) => void;
@@ -29,8 +27,8 @@ export type BottomBoxContent =
     }
   | { kind: 'moving'; message: AdvisorMessage; onNext: () => void };
 
-function Answer({ text }: { text: string | null }) {
-  return text ? <AdvisorText text={text} className="mb-2" /> : null;
+function Answer({ text, style }: { text: string | null; style?: CSSProperties }) {
+  return text ? <AdvisorText text={text} className="mb-2" style={style} /> : null;
 }
 
 /** Collapsed under the question: the web pages the answer used. */
@@ -52,10 +50,17 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
   };
   return (
     <form onSubmit={submit}>
+      {/* Sent, the answer, question and reply rise into the thread (ScreenThread's `arriving`). */}
       <div className="mb-4 text-[1.375rem] leading-[1.35]" aria-live="polite">
-        <Answer text={content.message.answer} />
+        <Answer
+          text={content.message.answer}
+          style={{ viewTransitionName: 'advisor-followup-answer' }}
+        />
         {content.question && (
-          <div className="flex animate-rise items-start [animation-delay:60ms]">
+          <div
+            className="flex animate-rise items-start [animation-delay:60ms]"
+            style={{ viewTransitionName: 'advisor-followup' }}
+          >
             {content.number !== undefined && <NumberTag number={content.number} large />}
             <AdvisorText text={content.question} heading="h2" />
           </div>
@@ -73,9 +78,10 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
           onChange={(event) => content.onChange(event.target.value)}
           onKeyDown={submitOnEnter}
           maxLength={ADVISOR_REPLY_MAX_LENGTH}
-          placeholder={content.context ?? ADVISOR_COPY.followupPlaceholder}
+          placeholder={ADVISOR_COPY.followupPlaceholder}
           autoFocus
           autoComplete="off"
+          style={{ viewTransitionName: 'advisor-followup-reply' }}
           className="field-sizing-content max-h-60 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-lg leading-normal outline-none placeholder:text-ink-faint"
         />
         <button
@@ -112,13 +118,44 @@ function BottomBox({ content, children }: { content: BottomBoxContent; children?
             <SourceLinks sources={content.message.sources} />
             <p className="animate-rise [animation-delay:60ms]">{ADVISOR_MOVE_ON.text}</p>
           </div>
-          <button
-            type="button"
-            onClick={content.onNext}
-            className="shrink-0 animate-rise self-start rounded-lg bg-ink px-6 py-2.5 text-[0.84375rem] text-white transition hover:-translate-y-px hover:opacity-90 [animation-delay:160ms] sm:self-auto"
-          >
-            {ADVISOR_MOVE_ON.button}
-          </button>
+          {/*
+            On hover the button lengthens as an arrow slides in from past its right edge. An
+            invisible copy at the full length holds the space, so the button grows into it (toward
+            the text beside it on wide screens) and the text never reflows.
+          */}
+          <div className="grid shrink-0 animate-rise self-start [animation-delay:160ms] *:[grid-area:1/1] sm:self-auto">
+            <span
+              aria-hidden="true"
+              className="invisible flex px-6 py-2.5 text-[0.84375rem] after:w-6 after:content-['']"
+            >
+              {ADVISOR_MOVE_ON.button}
+            </span>
+            <button
+              type="button"
+              onClick={content.onNext}
+              className="group inline-flex items-center justify-self-start overflow-hidden rounded-lg bg-ink px-6 py-2.5 text-[0.84375rem] text-white transition hover:opacity-90 sm:justify-self-end"
+            >
+              {ADVISOR_MOVE_ON.button}
+              <span
+                aria-hidden="true"
+                className="flex w-0 shrink-0 transition-[width] duration-300 group-hover:w-6 group-focus-visible:w-6 motion-reduce:transition-none"
+              >
+                <svg
+                  viewBox="0 0 30 24"
+                  fill="none"
+                  className="ml-2 h-3 w-4 shrink-0 translate-x-6 transition-transform duration-300 group-hover:translate-x-0 group-focus-visible:translate-x-0 motion-reduce:transition-none"
+                >
+                  <path
+                    d="M3 12h24M21 6l6 6-6 6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </button>
+          </div>
         </div>
       )}
       {children}

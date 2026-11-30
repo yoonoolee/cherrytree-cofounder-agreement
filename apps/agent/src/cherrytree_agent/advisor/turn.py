@@ -1,5 +1,5 @@
-"""One Advisor run, a turn or a btw: the user's input → the Advisor (with tool calls) → its message,
-saved together with the run's checklist and screen changes, or not at all.
+"""One Advisor run, a turn or a btw: the user's input → the Advisor (looking things up with tools
+when it needs to) → its output, checklist updates and a message, saved together or not at all.
 
 - Turn: a reply to the question on screen. The Advisor highlights facts, updates the checklist
   and writes what to ask next.
@@ -65,7 +65,7 @@ TRANSCRIPT_ENTRY_MAX_BYTES = 900_000
 """Below Firestore's 1 MiB document limit, with room for the other fields."""
 
 MESSAGE_RETRIES = 2
-"""Times the model may rewrite a message that does not fit the interview."""
+"""Times the model may rewrite output that does not fit the interview."""
 
 
 class StaleTurnError(Exception):
@@ -85,21 +85,29 @@ class BtwInput:
 
 
 @dataclass(frozen=True)
-class PreparedRun:
+class RunRequest:
+    """A run that can start: checked before the stream opens (`open_run`)."""
+
     caller: Caller
     index: int
     input: TurnInput | BtwInput
     state: AdvisorState
+
+    @property
+    def kind(self) -> RunKind:
+        return "turn" if isinstance(self.input, TurnInput) else "btw"
+
+
+@dataclass(frozen=True)
+class PreparedRun(RunRequest):
+    """A run with its context loaded (`load_context`), inside the run's trace."""
+
     screen: str
     """The id of the screen the input was sent from."""
     replies: dict[int, str]
     """The replies already on that screen, by turn index."""
     history: list[dict[str, Any]]
     """Every earlier turn's and btw's messages, replayed exactly as saved."""
-
-    @property
-    def kind(self) -> RunKind:
-        return "turn" if isinstance(self.input, TurnInput) else "btw"
 
 
 async def _check_open(
@@ -115,17 +123,25 @@ async def _check_open(
     return state
 
 
-async def prepare_run(
+async def open_run(
     db: AsyncClient, caller: Caller, run_input: TurnInput | BtwInput, index: int
-) -> PreparedRun:
+) -> RunRequest:
     state = await _check_open(db, caller.project_id, index)
     if state.complete:
         raise StaleTurnError
-    screen = state.screens[-1].id
-    project = project_ref(db, caller.project_id)
+    return RunRequest(caller=caller, index=index, input=run_input, state=state)
+
+
+@observe(name="load_context", capture_input=False, capture_output=False)
+async def load_context(db: AsyncClient, request: RunRequest) -> PreparedRun:
+    """The conversation so far and the replies on the screen, from Firestore."""
+    screen = request.state.screens[-1].id
+    project = project_ref(db, request.caller.project_id)
     history: list[dict[str, Any]] = []
+    entries = 0
     async for snapshot in project.collection("transcript").order_by("index").stream():
         history.extend(json.loads(TranscriptEntry.model_validate(snapshot.to_dict()).messages))
+        entries += 1
     replies: dict[int, str] = {}
     on_screen = project.collection("turns").where(filter=FieldFilter("screen", "==", screen))
     async for snapshot in on_screen.stream():
@@ -133,11 +149,19 @@ async def prepare_run(
         if data.get("kind") == "turn":
             turn = AdvisorReplyTurn.model_validate(data)
             replies[turn.index] = turn.reply
+    get_client().update_current_span(
+        output={
+            "transcript_entries": entries,
+            "history_messages": len(history),
+            "screen": screen,
+            "replies_on_screen": len(replies),
+        }
+    )
     return PreparedRun(
-        caller=caller,
-        index=index,
-        input=run_input,
-        state=state,
+        caller=request.caller,
+        index=request.index,
+        input=request.input,
+        state=request.state,
         screen=screen,
         replies=replies,
         history=history,
@@ -177,22 +201,58 @@ def _cached_history(run: PreparedRun) -> list[dict[str, Any]]:
     return [*earlier, {**last, "content": [*blocks, {**final, "cache_control": cache}]}]
 
 
-def _message(state: AdvisorWorkingState, text: str) -> AdvisorMessage | BtwMessage:
-    """The run's message, checked against the interview and applied to it (a turn's)."""
+def apply_output(state: AdvisorWorkingState, text: str) -> AdvisorOutput:
+    """The run's output, checked against the interview and applied to it: the green highlights,
+    the checklist updates, then a turn's message. If an update or the message does not fit, none of
+    it applies. Returns it with the message as saved."""
     try:
-        message = AdvisorOutput.model_validate_json(text).message
+        output = AdvisorOutput.model_validate_json(text)
     except ValidationError as error:
         raise MessageError(f"The output does not match the format: {error}") from error
-    if state.kind == "btw":
-        if not isinstance(message, BtwMessage):
-            raise MessageError('This is a btw: write {"type": "answer", "text", "sources"}.')
-        return message
-    if not isinstance(message, AdvisorMessage):
+    message = output.message
+    if state.kind == "btw" and not isinstance(message, BtwMessage):
+        raise MessageError('This is a btw: write {"type": "answer", "text", "sources"}.')
+    if state.kind == "turn" and not isinstance(message, AdvisorMessage):
         raise MessageError(
             "This is a turn: write a followup, next_question, next_section or "
             "interview_complete message, not an answer."
         )
-    return state.apply_message(message)
+    before = state.snapshot()
+    try:
+        state.add_green_highlights(output.green_highlights)
+        state.apply_updates(output.updates)
+        if isinstance(message, AdvisorMessage):
+            output = output.model_copy(update={"message": state.apply_message(message)})
+        return output
+    except MessageError:
+        state.restore(before)
+        raise
+
+
+def _build_input(run: PreparedRun) -> dict[str, Any]:
+    """The run's input as sent, traced so the trace shows exactly what the model was given."""
+    with get_client().start_as_current_observation(as_type="span", name="build_input") as span:
+        message = user_message(run, current_state=True)
+        span.update(output=message["content"])
+    return message
+
+
+def _apply_traced(state: AdvisorWorkingState, text: str) -> AdvisorOutput:
+    """`apply_output`, traced: what applied, or why none of it did."""
+    with get_client().start_as_current_observation(as_type="span", name="apply_output") as span:
+        try:
+            output = apply_output(state, text)
+        except MessageError as error:
+            span.update(level="WARNING", status_message=str(error))
+            raise
+        span.update(
+            output={
+                "greenHighlights": [highlight.text for highlight in state.green_highlights],
+                "updates": [f"{update.op} {update.id}" for update in output.updates],
+                "message": output.message.type,
+            }
+        )
+    return output
 
 
 async def _run_until_valid(
@@ -201,12 +261,12 @@ async def _run_until_valid(
     state: AdvisorWorkingState,
     parser: AdvisorStreamParser,
     call: CallModel,
-) -> tuple[AdvisorMessage | BtwMessage, list[dict[str, Any]]]:
-    """Runs the Advisor; a message that does not fit is sent back to be rewritten."""
+) -> tuple[AdvisorOutput, list[dict[str, Any]]]:
+    """Runs the Advisor; output that does not fit is sent back to be rewritten."""
     context = ToolContext(db=db, project_id=run.caller.project_id, advisor=state)
     history = _cached_history(run)
     messages: list[dict[str, Any]] = []
-    new_messages = [user_message(run, current_state=True)]
+    new_messages = [_build_input(run)]
     for attempt in range(MESSAGE_RETRIES + 1):
         result: AgentRun = await run_agent(
             ADVISOR,
@@ -218,14 +278,14 @@ async def _run_until_valid(
         )
         messages.extend(result.messages)
         try:
-            message = _message(state, result.text)
+            output = _apply_traced(state, result.text)
         except MessageError as error:
             if attempt == MESSAGE_RETRIES:
                 raise
             logger.warning(
-                "Advisor message rewritten",
+                "Advisor output rewritten",
                 extra={
-                    "event": "advisor_message_rejected",
+                    "event": "advisor_output_rejected",
                     "project_id": run.caller.project_id,
                     "turn_index": run.index,
                     "reason": str(error),
@@ -235,14 +295,16 @@ async def _run_until_valid(
             new_messages = [
                 {
                     "role": "user",
-                    "content": f"Your message was not saved: {error} Write the message again.",
+                    "content": f"Nothing in your response was applied: {error} Write the whole "
+                    "response again.",
                 }
             ]
             continue
-        return message, messages
+        return output, messages
     raise AssertionError("unreachable")
 
 
+@observe(name="save", capture_input=False, capture_output=False)
 async def _save(
     db: AsyncClient,
     run: PreparedRun,
@@ -303,21 +365,36 @@ async def _save(
         )
 
     await save(db.transaction())
+    get_client().update_current_span(
+        output={
+            "turn_index": run.index,
+            "transcript_bytes": len(transcript.encode()),
+            "followups_on_screen": len(state.screen.followups),
+            "complete": state.complete,
+        }
+    )
 
 
 @observe(name="advisor_run", capture_input=False, capture_output=False)
 async def _run_and_save(
     db: AsyncClient,
-    run: PreparedRun,
+    request: RunRequest,
     events: asyncio.Queue[AdvisorStreamEvent | None],
     call: CallModel,
 ) -> AdvisorDoneEvent | AdvisorBtwDoneEvent:
+    screen = request.state.screens[-1]
+    get_client().update_current_span(
+        input=request.input.__dict__,
+        metadata={"turn_index": request.index, "screen": screen.id, "section": screen.section},
+    )
+    run = await load_context(db, request)
     replies = dict(run.replies)
     if isinstance(run.input, TurnInput):
         replies[run.index] = run.input.reply
     state = AdvisorWorkingState.start(run.state, kind=run.kind, index=run.index, replies=replies)
     parser = AdvisorStreamParser(events, state)
-    message, messages = await _run_until_valid(db, run, state, parser, call)
+    output, messages = await _run_until_valid(db, run, state, parser, call)
+    message = output.message
 
     saved = [user_message(run, current_state=False), *messages[1:]]
     transcript = json.dumps(saved, ensure_ascii=False)
@@ -325,7 +402,7 @@ async def _run_and_save(
         raise ValueError(f"Run transcript is {len(transcript.encode())} bytes, over the limit")
 
     await _save(db, run, state, message, transcript, get_client().get_current_trace_id())
-    get_client().update_current_span(input=run.input.__dict__, output=message.model_dump())
+    get_client().update_current_span(output=output.model_dump())
     if isinstance(message, BtwMessage):
         return AdvisorBtwDoneEvent(type="btw_done", index=run.index, message=message)
     return AdvisorDoneEvent(type="done", index=run.index, message=message)
@@ -333,7 +410,7 @@ async def _run_and_save(
 
 async def _run(
     db: AsyncClient,
-    run: PreparedRun,
+    run: RunRequest,
     events: asyncio.Queue[AdvisorStreamEvent | None],
     call: CallModel,
 ) -> None:
@@ -364,7 +441,7 @@ async def _run(
 
 
 async def advisor_run_events(
-    db: AsyncClient, run: PreparedRun, call: CallModel
+    db: AsyncClient, run: RunRequest, call: CallModel
 ) -> AsyncIterator[AdvisorStreamEvent]:
     """The run's events as they happen. If the client goes away, the run is cancelled and
     nothing is saved."""

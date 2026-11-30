@@ -6,7 +6,6 @@ const { stub } = vi.hoisted(() => ({
   stub: (name: string) => ({ default: () => <div data-testid="page">{name}</div> }),
 }));
 vi.mock('./pages/LandingPage', () => stub('LandingPage'));
-vi.mock('./pages/AttorneyPage', () => stub('AttorneyPage'));
 vi.mock('./pages/PricingPage', () => stub('PricingPage'));
 vi.mock('./pages/AboutPage', () => stub('AboutPage'));
 vi.mock('./pages/ContactPage', () => stub('ContactPage'));
@@ -39,7 +38,6 @@ const isProtected = () => screen.queryByTestId('protected') !== null;
 describe('App', () => {
   it.each([
     ['/', 'LandingPage'],
-    ['/attorney', 'AttorneyPage'],
     ['/pricing', 'PricingPage'],
     ['/about', 'AboutPage'],
     ['/contact', 'ContactPage'],
@@ -62,6 +60,20 @@ describe('App', () => {
     await renderAt(url);
     expect(await screen.findByTestId('page')).toHaveTextContent(name);
     expect(isProtected()).toBe(true);
+  });
+
+  it.each([
+    ['a fresh visit starts at the top', 'navigate', null],
+    ['a reload keeps where the page was scrolled', 'reload', '{"default":568}'],
+  ])('%s', async (_, type, kept) => {
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type } as PerformanceNavigationTiming,
+    ]);
+    sessionStorage.setItem('scroll-positions', '{"default":568}');
+    await renderAt('/');
+    expect(sessionStorage.getItem('scroll-positions')).toBe(kept);
+    sessionStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it('sends an unknown path to the landing page', async () => {

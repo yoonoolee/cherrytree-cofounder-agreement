@@ -24,6 +24,8 @@ export interface AdvisorTurnControls {
   error: AgentError | null;
   /** Resolves `true` once the turn is saved; on failure the reply is not cleared. */
   send: (screen: string, reply: string, expectedTurnIndex: number) => Promise<boolean>;
+  /** Forgets this tab's turn, stopping it if it is running: its interview was started over. */
+  clear: () => void;
 }
 
 /** Sends Advisor turns one at a time. Leaving the page aborts a running turn (nothing is saved). */
@@ -66,12 +68,8 @@ export function useAdvisorTurn(projectId: string): AdvisorTurnControls {
               ],
             }));
             break;
-          case 'withdraw_red_highlights':
-            update((turn) => ({
-              redHighlights: turn.redHighlights.filter(
-                (red) => !event.followupIds.includes(red.followupId),
-              ),
-            }));
+          case 'withdraw_highlights':
+            update(() => ({ greenHighlights: [], redHighlights: [] }));
             break;
           case 'answer_delta':
             update((turn) => ({ answer: turn.answer + event.text }));
@@ -93,5 +91,11 @@ export function useAdvisorTurn(projectId: string): AdvisorTurnControls {
     }
   };
 
-  return { live, error, send };
+  const clear = () => {
+    abortRef.current?.abort();
+    setLive(null);
+    setError(null);
+  };
+
+  return { live, error, send, clear };
 }

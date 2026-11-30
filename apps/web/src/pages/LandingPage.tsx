@@ -1,763 +1,515 @@
-import { Fragment, useState, useEffect, useRef, type ComponentType } from 'react';
-import { useNavigate } from 'react-router';
+import {
+  useState,
+  useEffect,
+  useRef,
+  type ComponentType,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { useLocation, useNavigate } from 'react-router';
 
 import { usePageMeta } from '../hooks/usePageMeta.ts';
-import { useTypewriter } from '../hooks/useTypewriter.ts';
-import { useEnterpriseCardHeight } from '../hooks/useEnterpriseCardHeight.ts';
-import MarketingNav from '../components/MarketingNav.tsx';
+import MarketingNav, { HOW_IT_WORKS_ID } from '../components/MarketingNav.tsx';
 import MarketingFooter from '../components/MarketingFooter.tsx';
-import MarketingGrain from '../components/MarketingGrain.tsx';
-import FaqList, { type Faq } from '../components/FaqList.tsx';
-import { MARKETING_PLANS } from '../constants/pricing.ts';
 import { goToDashboard } from '../utils/goToDashboard.ts';
+import PlanCards from '../components/PlanCards.tsx';
+import ScrollLitStatement from '../components/ScrollLitStatement.tsx';
+import ProtectCta from '../components/ProtectCta.tsx';
+import FaqList, { type Faq } from '../components/FaqList.tsx';
+import ButtonArrow from '../components/ButtonArrow.tsx';
+import LandingIntro from '../components/LandingIntro.tsx';
+import LogoMark from '../components/LogoMark.tsx';
+import { type IntroPhase, shouldPlayIntro, trackLandingScroll } from '../utils/landingIntro.ts';
 
 type Timer = ReturnType<typeof setTimeout>;
 
-// ── Panel sub-components ───────────────────────────────────────────────────────
+// ── How it works: one looping demo per step, on a white card over the painting ──────────────────
 
-const S1_EMAILS = ['sarah@vc.io', 'priya@buildit.co', 'james@founder.io'];
-
-function PanelInvite() {
-  const [typed, setTyped] = useState('');
-  const [showNew, setShowNew] = useState(false);
-  const [pressed, setPressed] = useState(false);
-  const [emailIdx, setEmailIdx] = useState(0);
-  useEffect(() => {
-    const timers: Timer[] = [];
-    const t = (fn: () => void, ms: number) => {
-      timers.push(setTimeout(fn, ms));
-    };
-    let idx = 0;
-    const type = () => {
-      const email = S1_EMAILS[idx % S1_EMAILS.length]!;
-      setTyped('');
-      setShowNew(false);
-      email.split('').forEach((_, i) => t(() => setTyped(email.slice(0, i + 1)), i * 68));
-      t(submit, email.length * 68 + 750);
-    };
-    const submit = () => {
-      setPressed(true);
-      t(() => {
-        setPressed(false);
-        setEmailIdx(idx);
-        setShowNew(true);
-        setTyped('');
-        t(() => {
-          setShowNew(false);
-          idx++;
-          type();
-        }, 2000);
-      }, 180);
-    };
-    t(type, 800);
-    return () => timers.forEach(clearTimeout);
-  }, []);
-
+function DemoCard({ center = false, children }: { center?: boolean; children: ReactNode }) {
   return (
-    <div className="lp-fp" style={{ backgroundImage: "url('/images/ambient.webp')" }}>
-      <div className="lp-fp-overlay" />
-      <div className="lp-fp-content">
-        <div className="lp-fp-tag">Step 1</div>
-        <div className="lp-fp-title">Invite your cofounders</div>
-        <div className="lp-s1-card">
-          <div className="lp-s1-label">Team</div>
-          <div className="lp-s1-row">
-            <span className="lp-dot green" />
-            <span className="lp-s1-email">you@email.com</span>
-            <span className="lp-badge owner">Owner</span>
-          </div>
-          <div className="lp-s1-row">
-            <span className="lp-dot light" />
-            <span className="lp-s1-email">alex@startup.co</span>
-            <span className="lp-badge added">Added</span>
-          </div>
-          {showNew && (
-            <div className="lp-s1-row lp-s1-new">
-              <span className="lp-dot light" />
-              <span className="lp-s1-email">{S1_EMAILS[emailIdx % S1_EMAILS.length]}</span>
-              <span className="lp-badge added">Added</span>
-            </div>
-          )}
-          <div className="lp-s1-input-row">
-            <div className="lp-s1-input">
-              <span>{typed}</span>
-              {!showNew && <span className="lp-icursor" />}
-            </div>
-            <button className={`lp-s1-btn${pressed ? ' pressed' : ''}`}>+ Add</button>
-          </div>
-        </div>
+    <div className="lp-fp">
+      <div className="lp-fp-white">
+        <div className={`lp-fp-content${center ? ' lp-fp-center' : ''}`}>{children}</div>
       </div>
     </div>
   );
 }
 
-const S2_QUESTIONS = [
-  { q: "What's your company's name?", a: 'Acme Labs' },
-  { q: "What's the legal structure?", a: 'C-Corp' },
-  { q: 'What state will you register in?', a: 'Delaware' },
-  { q: 'Describe your company in one line.', a: 'AI tools for founders.' },
-];
+const S1_QUESTION = 'What are you building?';
+const S1_ANSWER =
+  "We're building Cherrytree, an app that helps founders write their cofounder agreements. " +
+  "Avery and I started it last spring. I'm CEO, Avery runs product as CTO, and we're both " +
+  "full-time. We're thinking 60/40 since I put in the first $20k.";
+const S1_ANSWER_MS = 900;
+const S1_CHAR_MS = 28;
+const S1_HOLD_MS = 2800;
 
-function PanelCollab() {
-  const [answered, setAnswered] = useState<number[]>([]);
-  const [activeQ, setActiveQ] = useState(0);
-  const [typed, setTyped] = useState('');
-  useEffect(() => {
-    const timers: Timer[] = [];
-    const t = (fn: () => void, ms: number) => {
-      timers.push(setTimeout(fn, ms));
-    };
-    const runQuestion = (idx: number) => {
-      if (idx >= S2_QUESTIONS.length) {
-        t(() => {
-          setAnswered([]);
-          setActiveQ(0);
-          setTyped('');
-          t(() => runQuestion(0), 300);
-        }, 1600);
-        return;
-      }
-      setActiveQ(idx);
-      setTyped('');
-      const target = S2_QUESTIONS[idx]!.a;
-      t(() => {
-        target.split('').forEach((_, ci) => t(() => setTyped(target.slice(0, ci + 1)), ci * 65));
-        t(
-          () => {
-            setAnswered((p) => [...p, idx]);
-            t(() => runQuestion(idx + 1), 420);
-          },
-          target.length * 65 + 700,
-        );
-      }, 80);
-    };
-    runQuestion(0);
-    return () => timers.forEach(clearTimeout);
-  }, []);
-
-  return (
-    <div className="lp-fp" style={{ backgroundImage: "url('/images/wall.webp')" }}>
-      <div className="lp-fp-overlay" />
-      <div className="lp-fp-content">
-        <div className="lp-fp-tag">Step 2</div>
-        <div className="lp-fp-title">Collab on the agreement</div>
-        <div className="lp-s2-card">
-          <div className="lp-s1-label">Formation &amp; Purpose</div>
-          {S2_QUESTIONS.map((q, i) => (
-            <div
-              key={i}
-              className={`lp-s2-q${answered.includes(i) ? ' answered' : ''}${activeQ === i ? ' active' : ''}`}
-            >
-              <div className="lp-s2-q-row">
-                <span className="lp-s2-q-text">{q.q}</span>
-                <span className="lp-s2-q-answer">{q.a}</span>
-                <span className="lp-s2-check">✓</span>
-              </div>
-              <div className="lp-s2-body">
-                <div className="lp-s2-body-inner">
-                  <div className="lp-s2-input">
-                    <span>{activeQ === i ? typed : ''}</span>
-                    <span className="lp-icursor lp-dark" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const S3_CATEGORIES = [
-  { name: 'Cash Invested', count: '1 / 18', imp: 5, scores: [8, 3] },
-  { name: 'Time Commitment', count: '2 / 18', imp: 8, scores: [9, 7] },
-  { name: 'Idea Origination', count: '3 / 18', imp: 6, scores: [7, 10] },
-];
-const S3_NAMES = ['Alex Chen', 'Jordan Lee'];
-
-function PanelEquity() {
-  const [idx, setIdx] = useState(0);
-  const [sliderPct, setSliderPct] = useState(0);
-  const [sliderTransition, setSliderTransition] = useState(false);
-  const [sliderVal, setSliderVal] = useState<number | null>(null);
-  const [selected, setSelected] = useState<(number | null)[]>([null, null]);
-  useEffect(() => {
-    const timers: Timer[] = [];
-    const t = (fn: () => void, ms: number) => {
-      timers.push(setTimeout(fn, ms));
-    };
-    const run = (i: number) => {
-      setIdx(i);
-      setSliderPct(0);
-      setSliderTransition(false);
-      setSliderVal(null);
-      setSelected([null, null]);
-      const step = S3_CATEGORIES[i]!;
-      t(() => {
-        setSliderTransition(true);
-        setSliderPct(step.imp * 10);
-        setSliderVal(step.imp);
-      }, 120);
-      step.scores.forEach((score, ci) => {
-        t(
-          () =>
-            setSelected((prev) => {
-              const n = [...prev];
-              n[ci] = score;
-              return n;
-            }),
-          700 + ci * 420,
-        );
-      });
-      const totalDelay = 700 + step.scores.length * 420 + 800;
-      t(() => run((i + 1) % S3_CATEGORIES.length), totalDelay);
-    };
-    run(0);
-    return () => timers.forEach(clearTimeout);
-  }, []);
-
-  const cat = S3_CATEGORIES[idx]!;
-  return (
-    <div className="lp-fp" style={{ backgroundImage: "url('/images/leaf.webp')" }}>
-      <div className="lp-fp-overlay" />
-      <div className="lp-fp-content">
-        <div className="lp-fp-tag">Step 3</div>
-        <div className="lp-fp-title">Equity Calculator</div>
-        <div className="lp-s3-card">
-          <div className="lp-s3-top">
-            <span className="lp-s3-category">{cat.name}</span>
-            <span className="lp-s3-counter">{cat.count}</span>
-          </div>
-          <div className="lp-s1-label">How important is this?</div>
-          <div className="lp-s3-slider-row">
-            <div className="lp-s3-track">
-              <div
-                className="lp-s3-fill"
-                style={{
-                  width: `${sliderPct}%`,
-                  transition: sliderTransition ? 'width 0.7s cubic-bezier(0.16,1,0.3,1)' : 'none',
-                }}
-              />
-              <div
-                className="lp-s3-thumb"
-                style={{
-                  left: `${sliderPct}%`,
-                  transition: sliderTransition ? 'left 0.7s cubic-bezier(0.16,1,0.3,1)' : 'none',
-                }}
-              />
-            </div>
-            <span className="lp-s3-val">{sliderVal ?? '—'}</span>
-          </div>
-          <div className="lp-s1-label" style={{ marginTop: 10 }}>
-            Score each cofounder
-          </div>
-          {S3_NAMES.map((name, i) => (
-            <div key={i} className="lp-s3-cf">
-              <div className="lp-s3-cf-name">{name}</div>
-              <div className="lp-s3-dots">
-                {Array.from({ length: 10 }, (_, d) => (
-                  <div key={d} className={`lp-s3-dot${selected[i] === d + 1 ? ' selected' : ''}`}>
-                    {d + 1}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const S2R_SECTIONS = [
-  'Formation & Purpose',
-  'Cofounder Info',
-  'Equity Allocation',
-  'Vesting Schedule',
-  'Decision-Making',
-];
-
-function PanelReview() {
-  const [done, setDone] = useState<number[]>([]);
+// The question, then the founder's answer typing itself out on the right, line by line like a doc.
+function PanelBrainDump() {
+  const [typed, setTyped] = useState(0);
   useEffect(() => {
     const timers: Timer[] = [];
     const t = (fn: () => void, ms: number) => {
       timers.push(setTimeout(fn, ms));
     };
     const run = () => {
-      setDone([]);
-      S2R_SECTIONS.forEach((_, i) => t(() => setDone((p) => [...p, i]), 500 + i * 650));
-      t(run, 500 + S2R_SECTIONS.length * 650 + 2000);
+      setTyped(0);
+      for (let i = 1; i <= S1_ANSWER.length; i++) {
+        t(() => setTyped(i), S1_ANSWER_MS + i * S1_CHAR_MS);
+      }
+      t(run, S1_ANSWER_MS + S1_ANSWER.length * S1_CHAR_MS + S1_HOLD_MS);
     };
     run();
     return () => timers.forEach(clearTimeout);
   }, []);
 
-  const pct = (done.length / S2R_SECTIONS.length) * 100;
   return (
-    <div className="lp-fp" style={{ backgroundImage: "url('/images/paper.webp')" }}>
-      <div className="lp-fp-overlay" />
-      <div className="lp-fp-content">
-        <div className="lp-fp-tag">Step 4</div>
-        <div className="lp-fp-title">Do a final review</div>
-        <div className="lp-s2r-card">
-          <div className="lp-s1-label">Cofounder Agreement</div>
-          <div className="lp-s2r-track">
-            <div className="lp-s2r-fill" style={{ width: `${pct}%` }} />
-          </div>
-          <div className="lp-s2r-list">
-            {S2R_SECTIONS.map((s, i) => (
-              <div key={i} className={`lp-s2r-row${done.includes(i) ? ' done' : ''}`}>
-                <span className="lp-s2r-check">{done.includes(i) ? '✓' : ''}</span>
-                <span>{s}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+    <DemoCard center>
+      <div className="lp-s1-chat">
+        <p className="lp-s1-q">{S1_QUESTION}</p>
+        {/* The full answer, hidden, holds the space so the question stays put as it types. */}
+        <p className="lp-s1-answer">
+          <span className="lp-s1-ghost" aria-hidden="true">
+            {S1_ANSWER}
+          </span>
+          <span className="lp-s1-typed">
+            {S1_ANSWER.slice(0, typed)}
+            <span className="lp-icursor lp-dark" />
+          </span>
+        </p>
       </div>
-    </div>
+    </DemoCard>
   );
 }
 
-const S4_MSGS = [
-  { text: 'Hey Tim, what do you recommend for our vesting schedule.', sent: true },
-  { text: 'Happy to help!', sent: false },
-  { text: "I'd recommend 4-year vest with a 1-year cliff for both founders.", sent: false },
+const S2_MSGS = [
+  {
+    text: 'You mentioned putting in the first $20k. Was that for equity, or a loan to the company?',
+    bot: true,
+  },
+  { text: "For equity. It's part of why I'm at 60%.", bot: false },
+  {
+    text: 'Got it. If someone leaves in the first year, what happens to their unvested shares?',
+    bot: true,
+  },
+  { text: 'They go back to the company.', bot: false },
 ];
 
-function PanelExpert() {
-  const [shown, setShown] = useState<number[]>([]);
-  const [typingIdx, setTypingIdx] = useState<number | null>(null);
+// Cherrytree's follow-ups and the founder's replies come in one by one, each question after a
+// typing indicator.
+function PanelFollowUps() {
+  const [shown, setShown] = useState(0);
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
     const timers: Timer[] = [];
     const t = (fn: () => void, ms: number) => {
       timers.push(setTimeout(fn, ms));
     };
-    const showMsg = (idx: number) => {
-      if (idx >= S4_MSGS.length) {
+    const show = (i: number) => {
+      if (i >= S2_MSGS.length) {
         t(() => {
-          setShown([]);
-          setTypingIdx(null);
-          showMsg(0);
-        }, 2000);
+          setShown(0);
+          show(0);
+        }, 2200);
         return;
       }
-      const msg = S4_MSGS[idx]!;
-      if (msg.sent) {
-        setShown((p) => [...p, idx]);
-        t(() => showMsg(idx + 1), 1200);
-      } else {
-        setTypingIdx(idx);
+      if (S2_MSGS[i]!.bot) {
+        setTyping(true);
         t(() => {
-          setTypingIdx(null);
-          t(() => {
-            setShown((p) => [...p, idx]);
-            t(() => showMsg(idx + 1), 1900);
-          }, 280);
-        }, 1300);
+          setTyping(false);
+          setShown(i + 1);
+          t(() => show(i + 1), 1600);
+        }, 1100);
+      } else {
+        setShown(i + 1);
+        t(() => show(i + 1), 1200);
       }
     };
-    showMsg(0);
+    t(() => show(0), 400);
     return () => timers.forEach(clearTimeout);
   }, []);
 
   return (
-    <div className="lp-fp" style={{ backgroundImage: "url('/images/chalk.webp')" }}>
-      <div className="lp-fp-overlay" />
-      <div className="lp-fp-content">
-        <div className="lp-fp-tag">Step 5</div>
-        <div className="lp-fp-title">Expert Guidance</div>
-        <div className="lp-s4-card">
-          <div className="lp-s4-expert-row">
-            <div className="lp-s4-avatar">T</div>
-            <div>
-              <div className="lp-s4-name">Tim</div>
-              <div className="lp-s4-role">Cofounder Coach</div>
-            </div>
-          </div>
-          <div className="lp-s4-msgs">
-            {S4_MSGS.map(
-              (m, i) =>
-                shown.includes(i) && (
-                  <div key={i} className={`lp-s4-msg${m.sent ? ' user' : ''}`}>
-                    {m.text}
-                  </div>
-                ),
-            )}
-            {typingIdx !== null && (
-              <div className="lp-s4-typing">
-                <div className="lp-s4-dot-anim" />
-                <div className="lp-s4-dot-anim" />
-                <div className="lp-s4-dot-anim" />
-              </div>
-            )}
+    <DemoCard>
+      <div className="lp-fu-card">
+        <div className="lp-fu-head">
+          <div className="lp-fu-avatar">C</div>
+          <div>
+            <div className="lp-fu-name">Cherrytree</div>
+            <div className="lp-fu-role">Following up on your answers</div>
           </div>
         </div>
+        <div className="lp-fu-msgs">
+          {S2_MSGS.slice(0, shown).map((m, i) => (
+            <div key={i} className={`lp-fu-msg${m.bot ? '' : ' user'}`}>
+              {m.text}
+            </div>
+          ))}
+          {typing && (
+            <div className="lp-fu-typing">
+              <div className="lp-fu-dot" />
+              <div className="lp-fu-dot" />
+              <div className="lp-fu-dot" />
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </DemoCard>
   );
 }
 
-const HV_NAV_ITEMS = [
-  'Formation',
-  'Cofounder Info',
-  'Equity Allocation',
-  'Vesting',
-  'Decision-Making',
-  'IP & Ownership',
-];
-interface HvScene {
-  navActive: number;
-  prog: string;
-  lbl: string;
-}
-const HV_SCENES: readonly HvScene[] = [
-  { navActive: 2, prog: '30%', lbl: '30% Complete' },
-  { navActive: 3, prog: '42%', lbl: '42% Complete' },
-  { navActive: 4, prog: '54%', lbl: '54% Complete' },
-  { navActive: 5, prog: '66%', lbl: '66% Complete' },
-];
+// The agreement types itself out: preamble, background, then two sections.
+const S3_BLOCKS = [
+  {
+    kind: 'p',
+    text: 'This Agreement is made between Steve Bobs and Avery Dates (the "Cofounders") of Cherrytree, Inc. (the "Company").',
+  },
+  { kind: 'h', text: 'Background' },
+  {
+    kind: 'p',
+    text: 'Cherrytree, Inc. is a Delaware corporation that helps startup founders create cofounder agreements. The Cofounders want to record how ownership and decisions are shared between them.',
+  },
+  { kind: 'h', text: '1. Equity' },
+  {
+    kind: 'p',
+    text: "The Company's shares are allocated 60% to Steve Bobs and 40% to Avery Dates.",
+  },
+  { kind: 'h', text: '2. Vesting' },
+  {
+    kind: 'p',
+    text: 'Shares vest monthly over four years. Unvested shares return to the Company if a Cofounder leaves.',
+  },
+].reduce<{ kind: string; text: string; start: number }[]>((blocks, b) => {
+  const prev = blocks[blocks.length - 1];
+  blocks.push({ ...b, start: prev ? prev.start + prev.text.length : 0 });
+  return blocks;
+}, []);
+const S3_TOTAL = S3_BLOCKS.reduce((n, b) => n + b.text.length, 0);
+const S3_CHAR_MS = 14;
+const S3_START_MS = 600; // pause on the title before the first character
+const S3_CLASS: Record<string, string> = { h: 'lp-dr-h', p: 'lp-dr-p' };
 
-function HeroVisual() {
-  const [activeIdx, setActiveIdx] = useState<number | null>(0);
-  const [exitIdx, setExitIdx] = useState<number | null>(null);
-  const [sidebar, setSidebar] = useState<HvScene>(HV_SCENES[0]!);
-  const [eqText, setEqText] = useState('');
-  const [eqCursorOff, setEqCursorOff] = useState(false);
-  const [vestSel, setVestSel] = useState<number | null>(null);
-  const [decSel, setDecSel] = useState<number | null>(null);
-  const [ipCo, setIpCo] = useState('');
-  const [ipJur, setIpJur] = useState('');
-  const [clicking, setClicking] = useState<string | null>(null);
+function PanelDraft() {
+  const [typed, setTyped] = useState(0);
+  const [cycle, setCycle] = useState(0);
   useEffect(() => {
     const timers: Timer[] = [];
     const t = (fn: () => void, ms: number) => {
       timers.push(setTimeout(fn, ms));
     };
-    let currentIdx = 0;
-
-    const clickContinue = (key: string, then: () => void) => {
-      setClicking(key);
-      t(() => {
-        setClicking(null);
-        t(then, 160);
-      }, 260);
+    const run = () => {
+      setTyped(0);
+      setCycle((c) => c + 1);
+      for (let i = 1; i <= S3_TOTAL; i++) t(() => setTyped(i), S3_START_MS + i * S3_CHAR_MS);
+      t(run, S3_START_MS + S3_TOTAL * S3_CHAR_MS + 2600);
     };
-
-    const runScene0 = () => {
-      setEqText('');
-      setEqCursorOff(false);
-      const answer = 'We agreed on an equal 50 / 50 split.';
-      let i = 0;
-      const step = () => {
-        if (i < answer.length) {
-          i++;
-          setEqText(answer.slice(0, i));
-          t(step, 44);
-        } else
-          t(() => {
-            setEqCursorOff(true);
-            t(() => clickContinue('c1', () => goTo(1)), 700);
-          }, 900);
-      };
-      t(step, 500);
-    };
-
-    const runScene1 = () => {
-      setVestSel(null);
-      t(() => {
-        setVestSel(1);
-        t(() => clickContinue('c2', () => goTo(2)), 900);
-      }, 700);
-    };
-
-    const runScene2 = () => {
-      setDecSel(null);
-      t(() => {
-        setDecSel(0);
-        t(() => clickContinue('c3', () => goTo(3)), 900);
-      }, 700);
-    };
-
-    const runScene3 = () => {
-      setIpCo('');
-      setIpJur('');
-      const coText = 'Acme Technologies, Inc.';
-      const jurText = 'Delaware';
-      let i = 0,
-        j = 0;
-      const typeJur = () => {
-        if (j < jurText.length) {
-          j++;
-          setIpJur(jurText.slice(0, j));
-          t(typeJur, 60);
-        } else t(() => clickContinue('c4', () => goTo(0)), 800);
-      };
-      const typeCo = () => {
-        if (i < coText.length) {
-          i++;
-          setIpCo(coText.slice(0, i));
-          t(typeCo, 46);
-        } else t(typeJur, 300);
-      };
-      t(typeCo, 500);
-    };
-
-    const runScene = (idx: number) => {
-      if (idx === 0) runScene0();
-      if (idx === 1) runScene1();
-      if (idx === 2) runScene2();
-      if (idx === 3) runScene3();
-    };
-
-    const goTo = (idx: number) => {
-      const next = idx % HV_SCENES.length;
-      setExitIdx(currentIdx);
-      setActiveIdx(null);
-      t(() => setExitIdx(null), 500);
-      t(() => {
-        currentIdx = next;
-        setActiveIdx(next);
-        setSidebar(HV_SCENES[next]!);
-        runScene(next);
-      }, 120);
-    };
-
-    t(() => runScene0(), 2400);
+    run();
     return () => timers.forEach(clearTimeout);
   }, []);
 
-  const screenCls = (i: number) =>
-    `lp-hv-screen${activeIdx === i ? ' active' : ''}${exitIdx === i ? ' exit' : ''}`;
+  const ready = typed === S3_TOTAL;
+  const visible = S3_BLOCKS.filter((b) => typed > b.start);
+  return (
+    <DemoCard>
+      <div className="lp-dr-paper">
+        <div key={cycle} className="lp-dr-head">
+          <div className="lp-dr-doc-title">Cofounder Agreement</div>
+          <div className="lp-dr-doc-sub">Cherrytree, Inc.</div>
+        </div>
+        {visible.map((b, i) => {
+          const Tag = b.kind === 'h' ? 'h4' : 'p';
+          return (
+            <Tag key={b.start} className={S3_CLASS[b.kind]}>
+              {b.text.slice(0, typed - b.start)}
+              {i === visible.length - 1 && !ready && <span className="lp-icursor lp-dark" />}
+            </Tag>
+          );
+        })}
+      </div>
+    </DemoCard>
+  );
+}
+
+const S4_SIGNERS = ['Steve Bobs', 'Avery Dates'];
+// Abstract agreement: each group is a heading bar followed by text lines (widths in %).
+const S4_DOC = [
+  [92, 100, 84, 60],
+  [100, 96, 72],
+  [88, 100, 54],
+];
+const S4_EDITED = '1-1'; // group-line that gets edited before signing
+
+// The agreement is reviewed (one line edited), then each cofounder's signature writes itself in.
+function PanelSign() {
+  // 0 draft, 1 edited, 2 first signature, 3 second signature
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    const timers: Timer[] = [];
+    const t = (fn: () => void, ms: number) => {
+      timers.push(setTimeout(fn, ms));
+    };
+    const run = () => {
+      setPhase(0);
+      [700, 1900, 3000].forEach((ms, i) => t(() => setPhase(i + 1), ms));
+      t(run, 6200);
+    };
+    run();
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   return (
-    <div className="lp-hero-visual lp-rv">
-      <div className="lp-hv-bar">
-        <span className="lp-dot-r" />
-        <span className="lp-dot-y" />
-        <span className="lp-dot-g" />
-        <div className="lp-hv-url">cherrytree.app / agreement</div>
-      </div>
-      <div className="lp-hv-body">
-        <div className="lp-hv-sidebar">
-          <div className="lp-hv-logo">
-            <div className="lp-hv-logo-mark" />
-            <div className="lp-hv-logo-name">Cherrytree</div>
-          </div>
-          <div className="lp-hv-prog-lbl">{sidebar.lbl}</div>
-          <div className="lp-hv-prog-bar">
-            <div className="lp-hv-prog-fill" style={{ width: sidebar.prog }} />
-          </div>
-          {HV_NAV_ITEMS.map((label, i) => (
-            <div key={i} className={`lp-hv-nav-item${i === sidebar.navActive ? ' active' : ''}`}>
-              <span
-                className={`lp-hv-dot${i < sidebar.navActive ? ' done' : i === sidebar.navActive ? ' act' : ''}`}
-              />
-              {label}
+    <DemoCard>
+      <div className="lp-sg-card">
+        <div className="lp-sg-title">Cofounder Agreement</div>
+        <div className="lp-sg-doc" aria-hidden="true">
+          {S4_DOC.map((lines, g) => (
+            <div key={g} className="lp-sg-group">
+              <div className="lp-sg-line h" />
+              {lines.map((w, l) => (
+                <div
+                  key={l}
+                  className={`lp-sg-line${phase >= 1 && `${g}-${l}` === S4_EDITED ? ' edited' : ''}`}
+                  style={{ width: `${w}%` }}
+                />
+              ))}
             </div>
           ))}
         </div>
-        <div className="lp-hv-main">
-          <div className={screenCls(0)}>
-            <div className="lp-hv-sec-lbl">Section 3 of 10 · Equity Allocation</div>
-            <div className="lp-hv-q-title">How will you split equity?</div>
-            <div className="lp-hv-q-hint">
-              Describe your approach or run the equity calculator to surface each founder's
-              contribution.
-            </div>
-            <div className="lp-hv-input-field focused">
-              <span>{eqText}</span>
-              <span className={`lp-hv-inp-cursor${eqCursorOff ? ' off' : ''}`} />
-            </div>
-            <button className={`lp-hv-continue${clicking === 'c1' ? ' clicking' : ''}`}>
-              Continue →
-            </button>
-          </div>
-          <div className={screenCls(1)}>
-            <div className="lp-hv-sec-lbl">Section 4 of 10 · Vesting</div>
-            <div className="lp-hv-q-title">How long should shares vest?</div>
-            <div className="lp-hv-q-hint">
-              Most startups use a 4-year vesting schedule with a 1-year cliff to protect both
-              founders.
-            </div>
-            <div className="lp-hv-options">
-              {['2 years', '4 years', '6 years'].map((label, i) => (
-                <div key={i} className={`lp-hv-opt${vestSel === i ? ' selected' : ''}`}>
-                  {label}
-                </div>
-              ))}
-            </div>
-            <button className={`lp-hv-continue${clicking === 'c2' ? ' clicking' : ''}`}>
-              Continue →
-            </button>
-          </div>
-          <div className={screenCls(2)}>
-            <div className="lp-hv-sec-lbl">Section 5 of 10 · Decision-Making</div>
-            <div className="lp-hv-q-title">How will major decisions be made?</div>
-            <div className="lp-hv-q-hint">
-              Agreeing on a framework now prevents costly disputes later.
-            </div>
-            <div className="lp-hv-options">
-              {['Unanimous vote', 'Majority vote', 'CEO decides'].map((label, i) => (
-                <div key={i} className={`lp-hv-opt${decSel === i ? ' selected' : ''}`}>
-                  {label}
-                </div>
-              ))}
-            </div>
-            <button className={`lp-hv-continue${clicking === 'c3' ? ' clicking' : ''}`}>
-              Continue →
-            </button>
-          </div>
-          <div className={screenCls(3)}>
-            <div className="lp-hv-sec-lbl">Section 6 of 10 · IP &amp; Ownership</div>
-            <div className="lp-hv-q-title">Who owns what you build?</div>
-            <div className="lp-hv-q-hint">
-              All IP created for the company should be assigned to the entity, not individuals.
-            </div>
-            <div className="lp-hv-two-col">
-              <div className="lp-hv-field-group">
-                <div className="lp-hv-field-lbl">Company name</div>
-                <div className="lp-hv-field-val">{ipCo}</div>
+        <div className="lp-sg-sigs">
+          {S4_SIGNERS.map((name, i) => {
+            const signed = phase >= i + 2;
+            return (
+              <div key={name} className={`lp-sg-sig${signed ? ' signed' : ''}`}>
+                {signed && <span className="lp-sg-ink">{name}</span>}
               </div>
-              <div className="lp-hv-field-group">
-                <div className="lp-hv-field-lbl">Jurisdiction</div>
-                <div className="lp-hv-field-val">{ipJur}</div>
-              </div>
-            </div>
-            <button className={`lp-hv-continue${clicking === 'c4' ? ' clicking' : ''}`}>
-              Continue →
-            </button>
-          </div>
+            );
+          })}
         </div>
       </div>
-    </div>
+    </DemoCard>
   );
 }
 
-const PANELS: readonly ComponentType[] = [
-  PanelInvite,
-  PanelCollab,
-  PanelEquity,
-  PanelReview,
-  PanelExpert,
-];
-
-const LOGOS = [
-  { name: 'Y Combinator', src: '/images/yc-logo.png' },
-  { name: 'Hubble', src: '/images/hubble-logo.png' },
-  { name: 'a16z', src: '/images/a16z-logo.jpg' },
-  { name: 'UC Berkeley', src: '/images/berkeley-logo.png' },
-  { name: 'Stanford', src: '/images/stanford-logo.png' },
-  { name: 'Sequoia', src: '/images/sequoia-logo.png' },
-  { name: 'Startup Grind', src: '/images/startupgrind-logo.png' },
-];
-
-const FEATURES = [
+const STEPS: readonly { title: string; short: string; Panel: ComponentType }[] = [
   {
-    num: '01',
-    panel: 0,
-    title: 'Invite your cofounders',
-    desc: 'Add your cofounders as collaborators. They must be added to be included in the Cofounder Agreement.',
+    title: 'Just brain dump',
+    short: 'Answer in your own words. We pull out what matters.',
+    Panel: PanelBrainDump,
   },
   {
-    num: '02',
-    panel: 1,
-    title: 'Collab on the agreement',
-    desc: 'You and your cofounders answer a set of guided questions together. Nobody has to play "project manager" or relay answers.',
+    title: 'Smart follow-ups',
+    short: 'Follow-up questions based on your answers, so nothing gets missed.',
+    Panel: PanelFollowUps,
   },
   {
-    num: '03',
-    panel: 2,
-    title: 'Equity Calculator',
-    desc: 'Use our proprietary equity calculator to determine ownership. Instant, precise splits so everyone knows their stake.',
+    title: 'We draft it',
+    short: 'We turn your answers into a complete agreement. Every section covered.',
+    Panel: PanelDraft,
   },
   {
-    num: '04',
-    panel: 3,
-    title: 'Do a final review',
-    desc: 'We take your responses and turn them into a Cofounder Agreement, ready for your final review and signature.',
-  },
-  {
-    num: '05',
-    panel: 4,
-    title: 'Expert Guidance',
-    desc: "We are a team of cofounder coaches, founders, and attorneys ready to help. You're in good hands every step of the way.",
+    title: 'Review and sign',
+    short: 'Change anything with a click and sign in minutes. No back-and-forth.',
+    Panel: PanelSign,
   },
 ];
 
-const CAROUSEL_SLIDES = [
+// ── What's in your agreement: a bento of tiles, each with a small example visual ────────────────
+
+const AGREEMENT_SECTIONS = [
   {
-    img: '/images/universities.webp',
-    tag: 'Universities',
-    title: 'Help student teams start right.',
-    desc: 'Give entrepreneurship programs a structured tool for the conversations students skip.',
+    tab: 'coverage',
+    title: 'Covers everything that matters.',
+    desc: 'One complete agreement across 10 sections, from equity and roles to IP and non-competes.',
+    wide: true,
   },
   {
-    img: '/images/individuals.png',
-    tag: 'Individuals',
-    title: "Know what you're getting into.",
-    desc: 'Think through every dimension of the partnership before you commit to a cofounder.',
+    tab: 'conversations',
+    title: 'No awkward convos later.',
+    desc: 'The hard topics get settled now, while everyone still gets along.',
   },
   {
-    img: '/images/accelerators.webp',
-    tag: 'Accelerators',
-    title: 'Give your cohort a foundation.',
-    desc: 'Surface cofounder misalignment in your portfolio before Demo Day pressure takes over.',
+    tab: 'clarity',
+    title: 'Clear from day one.',
+    desc: 'Who owns what, who does what, who decides what, all in writing.',
   },
   {
-    img: '/images/first-time-founders.webp',
-    tag: 'First-time founders',
-    title: "You don't know what you don't know.",
-    desc: 'Walk through every section with the context you need — no legal background required.',
+    tab: 'protection',
+    title: 'Ready for anything.',
+    desc: 'If someone leaves, steps back or stops pulling their weight, you already know what happens.',
   },
   {
-    img: '/images/serial-founders.webp',
-    tag: 'Serial founders',
-    title: "You've been burned before.",
-    desc: 'A fast, structured way to get alignment on paper — without going back to lawyers for the basics.',
+    tab: 'ease',
+    title: 'Done in one sitting.',
+    desc: 'Answer in your own words, review the draft and sign. No weeks of back-and-forth with a lawyer.',
   },
+] as const;
+
+const AG_COVERAGE = [
+  'Formation & purpose',
+  'Cofounders & roles',
+  'Equity allocation',
+  'Vesting',
+  'Decision-making',
+  'Intellectual property',
+  'Compensation & expenses',
+  'Performance expectations',
+  'Non-compete & non-solicit',
+  'General provisions',
+];
+
+// Panel color behind each section's example, in the same order as AGREEMENT_SECTIONS.
+// Muted tints drawn from the blossom painting: hill sage, blossom, cloud, sky, meadow — ordered so
+// warm and cool tones alternate across the bento grid rather than splitting by row.
+const AG_TINTS = ['#c6d0c1', '#e4d4d1', '#e6e1d8', '#ccd6df', '#d0d3b6'] as const;
+
+const agRow = (label: string, value: string) => (
+  <div className="lp-agv-row">
+    <span>{label}</span>
+    <b>{value}</b>
+  </div>
+);
+
+// Share kept per half-year over four years: nothing during year 1, 25% at the cliff, then up to 100%.
+const AG_VEST = [0, 0, 25, 40, 55, 70, 85, 100];
+
+// Calendar for "done in one sitting": signed on the day you start vs. weeks of lawyer back-and-forth.
+const AG_CAL_DAYS = 28; // four Monday-start weeks
+const AG_CAL_START = 3; // signed with Cherrytree the same day
+const AG_CAL_LAWYER_END = 24; // where the lawyer route would land
+const agCalClass = (day: number) => {
+  const range = day >= AG_CAL_START && day <= AG_CAL_LAWYER_END;
+  return [
+    'lp-agv-cal-day',
+    range && 'range',
+    range && (day === AG_CAL_START || day % 7 === 1) && 'start',
+    range && (day === AG_CAL_LAWYER_END || day % 7 === 0) && 'end',
+    day === AG_CAL_START && 'signed',
+    day === AG_CAL_LAWYER_END && 'lawyer',
+  ]
+    .filter(Boolean)
+    .join(' ');
+};
+
+// One small example visual per agreement section, in the same order as AGREEMENT_SECTIONS.
+const AG_VISUALS: readonly ReactNode[] = [
+  <div className="lp-agv-list">
+    {AG_COVERAGE.map((item, i) => (
+      <span key={item} style={{ '--i': i } as CSSProperties}>
+        <b className="lp-agv-check">✓</b> {item}
+      </span>
+    ))}
+  </div>,
+  <div className="lp-agv-stack" role="img" aria-label="The hard topics, settled">
+    {['Who has the final say?', 'Who gets what?', 'What if someone leaves?'].map((topic, i) => (
+      <div key={topic} className={`lp-agv-card c${i}`}>
+        <span>{topic}</span>
+        {i === 2 && <b className="lp-agv-stamp">Settled</b>}
+      </div>
+    ))}
+  </div>,
+  <>
+    <div className="lp-agv-bar">
+      <div className="lp-agv-seg dark" style={{ flex: 60 }}>
+        <span>Steve Bobs</span>
+        <b>60%</b>
+      </div>
+      <div className="lp-agv-seg light" style={{ flex: 40 }}>
+        <span>Avery Dates</span>
+        <b>40%</b>
+      </div>
+    </div>
+    <div className="lp-agv-gap" />
+    {agRow('Roles', 'CEO · CTO')}
+    {agRow('Major decisions', 'Both cofounders')}
+  </>,
+  <div className="lp-agv-vest">
+    <div className="lp-agv-cols">
+      {AG_VEST.map((pct, i) => (
+        <div
+          key={i}
+          className={`lp-agv-col${pct === 0 ? ' none' : ''}${i === 2 ? ' cliff' : ''}`}
+          style={{ height: `${Math.max(pct, 4)}%`, '--i': i } as CSSProperties}
+        />
+      ))}
+    </div>
+    <div className="lp-agv-axis">
+      {['Year 1', 'Year 2', 'Year 3', 'Year 4'].map((y) => (
+        <span key={y}>{y}</span>
+      ))}
+    </div>
+  </div>,
+  <div className="lp-agv-cal">
+    <div className="lp-agv-cal-grid">
+      {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+        <span key={i} className="lp-agv-cal-dow">
+          {d}
+        </span>
+      ))}
+      {Array.from({ length: AG_CAL_DAYS }, (_, i) => i + 1).map((day) => (
+        <div
+          key={day}
+          className={agCalClass(day)}
+          style={{ '--i': day - AG_CAL_START } as CSSProperties}
+        >
+          <span>{day}</span>
+        </div>
+      ))}
+    </div>
+    <div className="lp-agv-cal-key">
+      <span>
+        <i className="dot" /> Cherrytree: same day
+      </span>
+      <span>
+        <i className="band" /> Lawyers: weeks
+      </span>
+    </div>
+  </div>,
 ];
 
 const FAQS: readonly Faq[] = [
   {
-    q: "What's a cofounder agreement, and why do I need one?",
+    q: "What's a cofounder agreement and why do I need one?",
     a: "It's basically a prenup for your startup. It spells out equity, roles, and expectations so you don't end up in a messy breakup later. Think of it as cheap insurance against expensive fights.",
   },
   {
-    q: "When's the right time to create a cofounder agreement?",
+    q: 'What does the agreement cover?',
+    a: 'Formation, equity, vesting, decision-making, IP, compensation, performance, non-compete and general provisions. Everything a cofounder agreement should.',
+  },
+  {
+    q: 'What do we get at the end?',
+    a: 'A complete cofounder agreement as a PDF, ready for everyone to review and sign.',
+  },
+  {
+    q: 'How long does it take?',
+    a: 'Most teams finish in one sitting. You answer in your own words and we turn it into a complete draft.',
+  },
+  {
+    q: 'Do all the cofounders need to fill it out?',
+    a: 'No. One founder fills it out on behalf of the team, and the others review and approve the draft before it’s final.',
+  },
+  {
+    q: 'Why not just ask an AI chatbot to write one?',
+    a: "A chatbot writes whatever you ask for, but it doesn't know what to ask. Cherrytree walks you through the questions founders tend to skip, follows up where your answers are vague, and turns it all into a complete agreement that covers every section, not just the ones you thought of.",
+  },
+  {
+    q: 'Will investors take it seriously?',
+    a: 'Yes. You get a clean, standard-format agreement that holds up in due diligence.',
+  },
+  {
+    q: "When's the right time to create one?",
     a: 'As early as possible. Day 1 is ideal, but day 100 is still better than never. The earlier you do it, the easier (and less awkward) it is.',
-  },
-  {
-    q: 'How long does it take to complete with Cherrytree?',
-    a: "Around 30–60 minutes. That's less time than a pitch deck tweak or your daily doomscroll.",
-  },
-  {
-    q: 'Can I update the agreement later if things change?',
-    a: 'Absolutely. Startups evolve, and so can your agreement. You can revisit and revise as roles, equity, or goals shift.',
-  },
-  {
-    q: 'How is Cherrytree different from free templates online?',
-    a: "Templates are generic and don't ask the hard questions. Cherrytree guides you step by step, highlights differences in answers, and gives you a founder-friendly, investor-ready document.",
-  },
-  {
-    q: 'Do both cofounders need to be present at the same time?',
-    a: 'Nope. You can each fill it out separately, then compare and finalize together.',
   },
 ];
 
-interface Stat {
-  num: number;
-  prefix?: string;
-  suffix: string;
-  label: string;
-}
-const STATS: readonly Stat[] = [
-  { num: 2400, suffix: '+', label: 'Founding teams have started\ntheir agreement' },
-  { num: 6100, suffix: '+', label: 'Founders have used\nCherrytree' },
-  { num: 10, suffix: '', label: 'Sections covering every angle\nof your cofounder agreement' },
-  { num: 0, prefix: '$', suffix: '', label: 'To get started.\nNo lawyer required.' },
-];
+// Section titles whose words light up one by one as they scroll up the screen.
+const LIT_PRICING =
+  "Templates can't ask the right questions and lawyers can't answer them for lunch money. " +
+  'Cherrytree does both.';
+const LIT_FAQ =
+  '“Cofounders are for a startup what location is for real estate.” – Paul Graham, cofounder of Y Combinator.';
+const LIT_LEGALESE =
+  "You don't need to speak legalese to protect what you're building. You just tell your " +
+  'story and we handle the rest.';
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
@@ -767,25 +519,72 @@ function LandingPage() {
     path: '/',
     title: 'Cherrytree — Build your cofounder agreement',
     description:
-      'Answer guided questions with your cofounders and get a complete Cofounder Agreement. No sketchy templates, no overpriced lawyers.',
+      'Answer guided questions and get a complete Cofounder Agreement. No sketchy templates or overpriced lawyers.',
   });
 
-  // Hero typewriter — types once, cursor stays
-  const typedHero = useTypewriter('with great company.');
-  const [activeFeature, setActiveFeature] = useState(0);
-  const [carouselIdx, setCarouselIdx] = useState(0);
-  const [counts, setCounts] = useState(STATS.map(() => 0));
-  const [lineIn, setLineIn] = useState(STATS.map(() => false));
-  // Protect CTA: types "and your peace of mind." on an infinite loop — type out,
-  // hold, clear, and after a slight pause type it out again.
-  const typedProtect = useTypewriter('and your peace of mind.', { charDelay: 46, holdDelay: 2200 });
-  const statRowRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const featItemRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const pricingCardRefs = useEnterpriseCardHeight();
+  const [step, setStep] = useState(0);
+  // How it works: the scene and titles stay pinned while the page scrolls through a tall track;
+  // how far through the pinned stretch you are picks the step.
+  const trackRef = useRef<HTMLDivElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  // Where the pinned stretch starts (page scroll position) and how long it lasts.
+  const pinRange = () => {
+    const track = trackRef.current;
+    const sticky = stickyRef.current;
+    if (!track || !sticky) return null;
+    const stickyTop = parseFloat(getComputedStyle(sticky).top) || 0;
+    const start = track.getBoundingClientRect().top + window.scrollY - stickyTop;
+    return { start, length: track.offsetHeight - sticky.offsetHeight };
+  };
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const range = pinRange();
+      if (!range) return;
+      const progress =
+        range.length > 0
+          ? Math.min(1, Math.max(0, (window.scrollY - range.start) / range.length))
+          : 0;
+      setStep(Math.min(STEPS.length - 1, Math.floor(progress * STEPS.length)));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  // Clicking a step title scrolls to where that step shows.
+  const scrollToStep = (i: number) => {
+    const range = pinRange();
+    if (!range) return;
+    window.scrollTo({
+      top: range.start + ((i + 0.5) / STEPS.length) * range.length,
+      behavior: 'smooth',
+    });
+  };
+
+  // Arriving at a section link (the nav's "How it works" from another page; the router scrolls to
+  // it) skips the painting's slow entrance, which is for opening the page at the top; otherwise it
+  // would sit blank for a moment.
+  const { hash } = useLocation();
+  const [arrivedAtSection] = useState(() => hash !== '');
+  // The opening animation, on the first visit of a session (see LandingIntro).
+  const [introPhase, setIntroPhase] = useState<IntroPhase>(() =>
+    shouldPlayIntro() ? 'play' : 'none',
+  );
+  // Remembers how far down the page is, so a reload mid-page skips the intro.
+  useEffect(trackLandingScroll, []);
 
   const goDash = () => goToDashboard(navigate);
 
-  // Scroll reveal — fades/slides in each .lp-rv/.lp-rv-l/.lp-rv-r element once as it enters view.
+  // Scroll reveal — fades/slides in each .lp-rv element once as it enters view.
   // Elements already in the viewport at observe() time can have their IntersectionObserver
   // callback fire before the browser has committed a style pass with the base (opacity:0)
   // styles, which causes the transition to opacity:1 to never run (position:sticky elements
@@ -793,414 +592,169 @@ function LandingPage() {
   // state). Deferring the class add to a fresh macrotask guarantees a real paint of the
   // "from" state happens first, regardless of the element's positioning scheme.
   useEffect(() => {
-    const els = document.querySelectorAll<HTMLElement>('.lp-rv, .lp-rv-l, .lp-rv-r');
+    const els = document.querySelectorAll<HTMLElement>('.lp-rv');
+    const timers: number[] = [];
     const obs = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          const target = entry.target;
-          if (entry.isIntersecting && target instanceof HTMLElement) {
+        // Blocks that come into view together (a row of cards) go in one after another, in
+        // reading order, 80ms apart.
+        entries
+          .filter((entry) => entry.isIntersecting && entry.target instanceof HTMLElement)
+          .sort(
+            (a, b) =>
+              a.boundingClientRect.top - b.boundingClientRect.top ||
+              a.boundingClientRect.left - b.boundingClientRect.left,
+          )
+          .forEach((entry, i) => {
+            const target = entry.target as HTMLElement;
             obs.unobserve(target);
             void target.offsetHeight;
-            setTimeout(() => target.classList.add('lp-rv-in'), 0);
-          }
-        });
-      },
-      { threshold: 0.06, rootMargin: '0px 0px -40px 0px' },
-    );
-    els.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
-  }, []);
-
-  // Feature switching via scroll
-  useEffect(() => {
-    const handle = () => {
-      const mid = window.innerHeight / 2;
-      let best = 0,
-        bestDist = Infinity;
-      featItemRefs.current.forEach((el, i) => {
-        if (!el) return;
-        const r = el.getBoundingClientRect();
-        const dist = Math.abs(r.top + r.height / 2 - mid);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = i;
-        }
-      });
-      setActiveFeature(best);
-    };
-    window.addEventListener('scroll', handle, { passive: true });
-    return () => window.removeEventListener('scroll', handle);
-  }, []);
-
-  // Stats: each row draws in its underline and counts up independently as it
-  // individually scrolls into view (matching the source design's per-row observers,
-  // rather than firing every stat at once when the section appears).
-  useEffect(() => {
-    const observers = statRowRefs.current.map((el, i) => {
-      if (!el) return null;
-      const obs = new IntersectionObserver(
-        (entries) => {
-          if (!entries[0]?.isIntersecting) return;
-          obs.disconnect();
-          setLineIn((prev) => {
-            const n = [...prev];
-            n[i] = true;
-            return n;
+            timers.push(window.setTimeout(() => target.classList.add('lp-rv-in'), i * 80));
           });
-          const s = STATS[i]!;
-          if (s.num === 0) return;
-          const dur = 1600,
-            start = Date.now();
-          const tick = () => {
-            const elapsed = Date.now() - start;
-            const pct = Math.min(elapsed / dur, 1);
-            const ease = 1 - Math.pow(1 - pct, 3);
-            setCounts((prev) => {
-              const n = [...prev];
-              n[i] = Math.round(ease * s.num);
-              return n;
-            });
-            if (pct < 1) requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        },
-        { threshold: 0.4 },
-      );
-      obs.observe(el);
-      return obs;
+      },
+      // Fires once a block's top is 15% of the screen up from the bottom, so it plays where the
+      // reader is looking rather than finishing while only its edge peeks in.
+      { threshold: 0, rootMargin: '0px 0px -15% 0px' },
+    );
+    // The painting under the hero is the page's opening visual, so its entrance plays on load
+    // rather than on scroll: on phones it starts at the bottom edge of the screen, too little of it
+    // showing to pass the threshold, and it would stay blank until the reader scrolled.
+    els.forEach((el) => {
+      if (el.classList.contains('lp-feat-v2-scene')) {
+        timers.push(window.setTimeout(() => el.classList.add('lp-rv-in'), 0));
+      } else {
+        obs.observe(el);
+      }
     });
-    return () => observers.forEach((o) => o?.disconnect());
+    return () => {
+      obs.disconnect();
+      timers.forEach(clearTimeout);
+    };
   }, []);
 
-  const ActivePanel = PANELS[FEATURES[activeFeature]!.panel]!;
+  const StepPanel = STEPS[step]!.Panel;
 
   return (
-    <div className="lp">
-      <MarketingGrain />
+    <div className={`lp lp-has-curtain lp-intro-${introPhase}`}>
+      {introPhase !== 'none' && introPhase !== 'done' && <LandingIntro onPhase={setIntroPhase} />}
       <MarketingNav />
 
-      {/* ── Hero ── */}
-      <section className="lp-hero">
-        <div className="lp-orb lp-orb-1" />
-        <div className="lp-orb lp-orb-2" />
-        <div className="lp-orb lp-orb-3" />
-        <h1 className="lp-hero-headline">
-          <span className="lp-hl-line">
-            <span className="lp-hl-inner">Great companies start</span>
-          </span>
-          <span className="lp-hl-line lp-d1">
-            <span className="lp-hl-inner">
-              <em>
-                {typedHero}
-                <span className="lp-cursor" />
-              </em>
+      {/* The page sits on a raised "curtain" with a rounded bottom that scrolls up to reveal the
+          footer pinned behind it. */}
+      <div className="lp-curtain">
+        {/* ── Hero ── */}
+        {/* The hero text stays put; the sheet below slides up over it. */}
+        <section className="lp-hero lp-hero-pinned">
+          {/* The brand mark heads the hero, as the page's first focal point (the intro lands here). */}
+          <div className="lp-hero-mark" aria-hidden="true">
+            <LogoMark size={52} />
+          </div>
+          <h1 className="lp-hero-headline">
+            <span className="lp-hl-line">
+              <span className="lp-hl-inner">Great companies start</span>
+            </span>{' '}
+            <span className="lp-hl-line">
+              <span className="lp-hl-inner">with great company.</span>
             </span>
-          </span>
-        </h1>
-        <p className="lp-hero-sub">
-          Answer guided questions with your cofounders and get a complete Cofounder Agreement. No
-          sketchy templates, no overpriced lawyers.
-        </p>
-        <div className="lp-hero-actions">
-          <button className="lp-btn-primary" onClick={goDash}>
-            Get started
-          </button>
-          <a
-            className="lp-btn-ghost"
-            href="https://cal.com/tim-he/15min"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Book a demo →
-          </a>
-        </div>
-
-        {/* Product mockup */}
-        <div className="lp-hero-strip" />
-        <HeroVisual />
-      </section>
-
-      {/* ── Logo Wall ── */}
-      <section className="lp-logowall">
-        <div className="lp-logowall-label">Trusted by founding teams from</div>
-        <div className="lp-logowall-track-wrap">
-          <div className="lp-logowall-track">
-            {[...LOGOS, ...LOGOS].map((logo, i, arr) => (
-              <Fragment key={i}>
-                <div className="lp-lw-logo">
-                  <img className="lp-lw-img" src={logo.src} alt={logo.name} />
-                </div>
-                {i !== arr.length - 1 && <div className="lp-lw-divider" />}
-              </Fragment>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Features ── */}
-      <section className="lp-features" id="features">
-        <div className="lp-feat-header">
-          <h2 className="lp-rv lp-d1">
-            Built for <br />
-            <em>early-stage</em> cofounders.
-          </h2>
-          <p className="lp-rv lp-d2">
-            Get your equity, expectations, and everything else right from the start.
+          </h1>
+          <p className="lp-hero-sub">
+            Apple almost failed before it started because of a bad cofounder agreement. Get yours
+            right from the start.
           </p>
-        </div>
-        <div className="lp-feat-body">
-          <div className="lp-feat-visual">
-            <ActivePanel key={activeFeature} />
+          <div className="lp-hero-actions">
+            <button className="lp-btn-primary" onClick={goDash}>
+              <span className="lp-btn-label">Get started</span>
+              <ButtonArrow />
+            </button>
           </div>
-          <div className="lp-feat-list">
-            {FEATURES.map((f, i) => (
-              <div
-                key={i}
-                ref={(el) => {
-                  featItemRefs.current[i] = el;
-                }}
-                className={`lp-feat-item${activeFeature === i ? ' active' : ''}`}
-              >
-                <div className="lp-feat-item-line" />
-                <div className="lp-feat-item-num">{f.num}</div>
-                <div className="lp-feat-item-title">{f.title}</div>
-                <p className="lp-feat-item-desc">{f.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── Stats ── */}
-      <section className="lp-stats">
-        <div className="lp-stats-inner">
-          <div className="lp-stats-left">
-            <h2 className="lp-rv lp-d1">
-              The proof is in the
-              <br />
-              <em>partnership.</em>
-            </h2>
-            <p className="lp-rv lp-d2">
-              Founding teams across the country have used Cherrytree to get aligned before they
-              build. No lawyers required. No legal background needed.
-            </p>
-          </div>
-          <div className="lp-stats-right">
-            {STATS.map((s, i) => (
-              <div
-                key={i}
-                className={`lp-stat-row${lineIn[i] ? ' lp-line-in' : ''}`}
-                ref={(el) => {
-                  statRowRefs.current[i] = el;
-                }}
-              >
-                <div className="lp-stat-num-row">
-                  <div className="lp-stat-num">
-                    {s.prefix || ''}
-                    {(counts[i] ?? 0).toLocaleString()}
-                    {s.suffix}
-                  </div>
-                  <div className="lp-stat-label">{s.label}</div>
+        {/* Everything after the hero rides on one sheet that slides up over the hero text. */}
+        <div className="lp-sheet">
+          {/* ── How it works ── */}
+          {/* The painting with its step demos sits right under the hero's button. */}
+          <section className="lp-features lp-features-under-hero" id={HOW_IT_WORKS_ID}>
+            <div className="lp-feat-scroll lp-feat-v2-track" ref={trackRef}>
+              <div className="lp-feat-v2-sticky" ref={stickyRef}>
+                <div className={`lp-feat-v2-scene${arrivedAtSection ? '' : ' lp-rv'}`}>
+                  <div className="lp-feat-v2-grain" aria-hidden="true" />
+                  <StepPanel key={step} />
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Testimonials ── */}
-      <section className="lp-testi">
-        <div className="lp-testi-header">
-          <h2 className="lp-rv lp-d1">What founders are saying.</h2>
-        </div>
-        <div className="lp-testi-grid">
-          {[
-            {
-              init: 'M',
-              name: 'Maya R.',
-              role: 'Co-founder, Stealth startup',
-              quote:
-                '"We thought we were aligned on equity until Cherrytree showed us we weren\'t. It surfaced a real disagreement before it became a real problem. Worth every minute."',
-            },
-            {
-              init: 'J',
-              name: 'James T.',
-              role: 'Founder, YC S24',
-              quote:
-                '"Our accelerator recommended this and I\'m glad they did. We got through IP and vesting in one sitting and actually understood what we were agreeing to."',
-            },
-            {
-              init: 'S',
-              name: 'Sarah K.',
-              role: 'Co-founder, FinTech startup',
-              quote:
-                '"The equity calculator alone is worth it. We scored each other independently and compared — it was the most honest conversation we\'d had about the company."',
-            },
-          ].map((t, i) => (
-            <div
-              key={i}
-              className={`lp-testi-card lp-rv lp-d${i}`}
-              style={{ backgroundImage: "url('/images/testimonial-paper.webp')" }}
-            >
-              <p className="lp-testi-quote">{t.quote}</p>
-              <div className="lp-testi-author">
-                <div>
-                  <div className="lp-testi-name">{t.name}</div>
-                  <div className="lp-testi-role">{t.role}</div>
+                <div className="lp-feat-v2-tabs" role="tablist">
+                  {STEPS.map((s, i) => (
+                    <button
+                      key={s.title}
+                      type="button"
+                      role="tab"
+                      aria-selected={step === i}
+                      className={`lp-feat-v2-tab${step === i ? ' active' : ''}`}
+                      onClick={() => scrollToStep(i)}
+                    >
+                      <span className="lp-feat-v2-tab-title">{s.title}</span>
+                      {step === i && <span className="lp-feat-v2-tab-desc">{s.short}</span>}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
 
-      {/* ── Carousel ── */}
-      <section className="lp-carousel" id="who">
-        <div className="lp-carousel-header lp-rv">
-          <div>
-            <h2 className="lp-carousel-title">
-              Built for every kind of <em>founding team.</em>
-            </h2>
-          </div>
-          <div className="lp-carousel-nav">
-            <button
-              className="lp-carousel-btn"
-              onClick={() =>
-                setCarouselIdx((i) => (i - 1 + CAROUSEL_SLIDES.length) % CAROUSEL_SLIDES.length)
-              }
-            >
-              ←
-            </button>
-            <button
-              className="lp-carousel-btn"
-              onClick={() => setCarouselIdx((i) => (i + 1) % CAROUSEL_SLIDES.length)}
-            >
-              →
-            </button>
-          </div>
-        </div>
-        <div className="lp-carousel-track-wrap">
-          <div
-            className="lp-carousel-track"
-            style={{ transform: `translateX(calc(-${carouselIdx} * 380px))` }}
-          >
-            {CAROUSEL_SLIDES.map((s, i) => (
-              <div
-                key={i}
-                className={`lp-cs-slide${i === carouselIdx ? ' active' : ''}`}
-                style={{ backgroundImage: `url('${s.img}')` }}
-              >
-                <div className="lp-cs-overlay" />
-                <div className="lp-cs-label">
-                  <div className="lp-cs-tag">{s.tag}</div>
-                  <div className="lp-cs-title">{s.title}</div>
-                  <div className="lp-cs-desc">{s.desc}</div>
-                </div>
+          {/* ── What's in your agreement ── */}
+          <section className="lp-features" id="agreement">
+            <div className="lp-feat-scroll">
+              <div className="lp-feat-header lp-lit-header">
+                <ScrollLitStatement text={LIT_LEGALESE} />
               </div>
-            ))}
-          </div>
-        </div>
-        <div className="lp-carousel-dots">
-          {CAROUSEL_SLIDES.map((_, i) => (
-            <button
-              key={i}
-              className={`lp-cs-dot${i === carouselIdx ? ' active' : ''}`}
-              onClick={() => setCarouselIdx(i)}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* ── Pricing ── */}
-      <section className="lp-pricing" id="pricing">
-        <div className="lp-pricing-header">
-          <h2 className="lp-rv lp-d1">Founder-friendly pricing.</h2>
-          <p className="lp-rv lp-d2">Choose the plan that's right for your team.</p>
-        </div>
-        <div className="lp-pricing-grid">
-          {MARKETING_PLANS.map((p, i) => (
-            <div
-              key={i}
-              ref={(el) => {
-                pricingCardRefs.current[i] = el;
-              }}
-              className={`lp-pricing-card lp-rv lp-d${i}${p.featured ? ' featured' : ''}`}
-            >
-              {p.badge && <div className="lp-pricing-badge">{p.badge}</div>}
-              <div className="lp-pricing-tier">{p.tier}</div>
-              <div className={`lp-pricing-price${p.enterprise ? ' lp-pricing-price-custom' : ''}`}>
-                {p.price}
-              </div>
-              <div className="lp-pricing-period">{p.period}</div>
-              <div className="lp-pricing-divider" />
-              <p className="lp-pricing-desc">{p.desc}</p>
-              <ul className="lp-pricing-features">
-                {p.features.map((f, j) => (
-                  <li key={j} className="lp-pricing-feat">
-                    <span className="lp-pf-check">
-                      <svg viewBox="0 0 8 8" fill="none">
-                        <path
-                          d="M1.5 4l2 2 3-3"
-                          stroke={p.featured ? '#6a9e8a' : '#4B7263'}
-                          strokeWidth="1.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                    {f}
-                  </li>
+              <div className="lp-bento">
+                {AGREEMENT_SECTIONS.map((item, i) => (
+                  <article
+                    key={item.tab}
+                    className={`lp-bento-tile lp-rv${'wide' in item ? ' lp-bento-wide' : ''}`}
+                  >
+                    <div
+                      className="lp-bento-vis"
+                      style={{ '--ag-tint': AG_TINTS[i] } as CSSProperties}
+                    >
+                      <div className="lp-feat-v2-grain" aria-hidden="true" />
+                      <div className="lp-bento-mini">{AG_VISUALS[i]}</div>
+                    </div>
+                    <div className="lp-bento-copy">
+                      <h3>{item.title}</h3>
+                      <p>{item.desc}</p>
+                    </div>
+                  </article>
                 ))}
-              </ul>
-              <button
-                className={`lp-pricing-cta ${p.ctaStyle}`}
-                onClick={() =>
-                  p.enterprise
-                    ? window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 })
-                    : goDash()
-                }
-              >
-                {p.cta}
-              </button>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
 
-      {/* ── FAQ ── */}
-      <section className="lp-faq" id="faq">
-        <div className="lp-faq-inner">
-          <div className="lp-faq-header">
-            <h2 className="lp-rv lp-d1">FAQ</h2>
-          </div>
-          <FaqList faqs={FAQS} reveal />
-        </div>
-      </section>
+          {/* ── Pricing ── */}
+          <section className="lp-features" id="pricing">
+            <div className="lp-feat-scroll">
+              <div className="lp-feat-header lp-lit-header">
+                <ScrollLitStatement text={LIT_PRICING} />
+              </div>
+              <div className="lp-rv">
+                <PlanCards onStart={goDash} />
+              </div>
+            </div>
+          </section>
 
-      {/* ── Protect CTA ── */}
-      <section className="lp-protect-cta">
-        <h2>
-          Protect your piece of the pie
-          <br />
-          <em>
-            {typedProtect}
-            <span className="lp-cursor" />
-          </em>
-        </h2>
-        <div className="lp-protect-cta-actions lp-rv lp-d1">
-          <button className="lp-btn-primary" onClick={goDash}>
-            Get started
-          </button>
-          <a
-            className="lp-btn-ghost"
-            href="https://cal.com/tim-he/15min"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Book a demo →
-          </a>
+          {/* ── FAQ ── */}
+          <section className="lp-faq">
+            <div className="lp-faq-inner">
+              <div className="lp-feat-header lp-lit-header">
+                <ScrollLitStatement text={LIT_FAQ} />
+              </div>
+              <div className="lp-faq-center">
+                <FaqList faqs={FAQS} />
+              </div>
+            </div>
+          </section>
+
+          <ProtectCta onStart={goDash} />
         </div>
-      </section>
+      </div>
 
       <MarketingFooter />
     </div>

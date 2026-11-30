@@ -2,7 +2,7 @@ import type { AgentErrorCode } from '../lib/agent.ts';
 
 /** The bottom box once a screen is covered; the button opens the next screen. */
 export const ADVISOR_MOVE_ON = {
-  text: "That's all we need here. Click Next to continue.",
+  text: "That's all we need here.",
   button: 'Next',
 };
 
@@ -35,7 +35,7 @@ export function advisorErrorMessage(
 ): string {
   switch (code) {
     case 'temporary':
-      return 'Something went wrong. Your message is still here. Try again.';
+      return 'Something went wrong. Your message is still here. Send it again.';
     case 'refusal':
       return "I couldn't respond to that. Try rephrasing your message.";
     case 'stale':

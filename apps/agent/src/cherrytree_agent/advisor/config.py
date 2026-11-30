@@ -12,13 +12,6 @@ ADVISOR = AgentConfig(
     prompt_file="advisor.md",
     prompt_appendix=render_guides(),
     model=ModelSettings(model="claude-opus-5-5", effort="medium"),
-    tools=(
-        "add_green_highlights",
-        "update_checklist",
-        "read_project",
-        "search_rag",
-        "web_search",
-        "web_fetch",
-    ),
+    tools=("read_project", "search_rag", "web_search", "web_fetch"),
     output_schema=transform_schema(AdvisorOutput),
 )

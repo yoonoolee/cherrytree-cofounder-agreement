@@ -9,6 +9,7 @@ import Skeleton from '../components/status/Skeleton.tsx';
 import { PROJECT_LOAD_ERROR } from '../constants/project.ts';
 import { useProjects } from '../hooks/useProjects.ts';
 import { formatTimeAgo } from '../utils/dateUtils.ts';
+import { openContactForm } from '../utils/openContactForm.ts';
 
 /** Shown on every card until progress is derived from the agent conversation. */
 const PROJECT_PROGRESS_PERCENT = 0;
@@ -172,7 +173,7 @@ function DashboardPage() {
               },
               {
                 label: 'Contact',
-                action: () => window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 }),
+                action: openContactForm,
               },
             ].map(({ label, action }) => (
               <li key={label}>

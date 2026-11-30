@@ -335,12 +335,6 @@
         "text": {
           "type": "string"
         },
-        "context": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "status": {
           "$ref": "#/$defs/FollowupStatus"
         },
@@ -374,12 +368,6 @@
         },
         "question": {
           "type": "string"
-        },
-        "context": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "followups": {
           "type": "array",
@@ -450,6 +438,9 @@
         },
         "notes": {
           "type": "string"
+        },
+        "tips": {
+          "type": "string"
         }
       },
       "required": [
@@ -513,12 +504,6 @@
             "null"
           ]
         },
-        "context": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "followupId": {
           "type": [
             "string",
@@ -541,7 +526,6 @@
       "required": [
         "type",
         "question",
-        "context",
         "followupId",
         "answer",
         "sources"
@@ -572,9 +556,81 @@
       ],
       "additionalProperties": false
     },
+    "ChecklistUpdate": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "add_item",
+            "add_followup",
+            "status"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "section": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "highlight": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChecklistStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "section",
+        "text",
+        "highlight",
+        "status",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
     "AdvisorOutput": {
       "type": "object",
       "properties": {
+        "greenHighlights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistUpdate"
+          }
+        },
         "message": {
           "anyOf": [
             {
@@ -587,6 +643,8 @@
         }
       },
       "required": [
+        "greenHighlights",
+        "updates",
         "message"
       ],
       "additionalProperties": false
@@ -1180,7 +1238,7 @@
           "$ref": "#/$defs/AdvisorRedHighlightEvent"
         },
         {
-          "$ref": "#/$defs/AdvisorWithdrawRedHighlightsEvent"
+          "$ref": "#/$defs/AdvisorWithdrawHighlightsEvent"
         },
         {
           "$ref": "#/$defs/AdvisorAnswerDeltaEvent"
@@ -1381,23 +1439,16 @@
       ],
       "additionalProperties": false
     },
-    "AdvisorWithdrawRedHighlightsEvent": {
+    "AdvisorWithdrawHighlightsEvent": {
       "type": "object",
       "properties": {
         "type": {
           "type": "string",
-          "const": "withdraw_red_highlights"
-        },
-        "followupIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "const": "withdraw_highlights"
         }
       },
       "required": [
-        "type",
-        "followupIds"
+        "type"
       ],
       "additionalProperties": false
     },
