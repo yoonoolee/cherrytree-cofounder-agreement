@@ -26,7 +26,7 @@ function AskView({ question, value, onChange, onSubmit }: AskViewProps) {
       <AdvisorText
         text={question}
         heading="h1"
-        className="mb-9 animate-rise text-[2.125rem] leading-[1.1] tracking-[-0.006em] sm:text-[3.875rem]"
+        className="mb-9 animate-rise text-[2.125rem] leading-[1.1] sm:text-[3.875rem]"
         style={{ viewTransitionName: 'advisor-question' }}
       />
       <label htmlFor="advisor-reply" className="sr-only">

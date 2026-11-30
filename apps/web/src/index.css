@@ -7,7 +7,7 @@
   /* Product UI tokens (the agent screens use only these): restyle here, not per component. */
   /* The wordmark only (BrandMark); every other product screen uses font-ui. */
   --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-ui: 'IBM Plex Sans', sans-serif;
+  --font-ui: 'Times New Roman', Times, serif;
   --color-paper: #ffffff;
   --color-ink: #1a1a1a;
   --color-ink-muted: #6b6560;
@@ -202,10 +202,7 @@ body {
 /* Default form control look. In the base layer and without !important, so a component's own
    classes or rules always override it. */
 @layer base {
-  /* Product screens (font-ui): one weight for everything, placeholders included. */
-  .font-ui {
-    font-weight: 200;
-  }
+  /* Product screens (font-ui): placeholders in the screen's own font and weight. */
   .font-ui ::placeholder {
     font-family: inherit;
     font-weight: inherit;

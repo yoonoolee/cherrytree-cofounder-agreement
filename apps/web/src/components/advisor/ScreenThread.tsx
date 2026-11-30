@@ -42,7 +42,7 @@ interface ScreenThreadProps {
   children?: ReactNode;
 }
 
-const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] tracking-[-0.006em] sm:text-[1.625rem]';
+const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] sm:text-[1.625rem]';
 
 /** Every block in the thread (question, answers, follow-ups, replies) is this far apart. */
 const GAP = 'flex flex-col gap-6';
@@ -202,7 +202,7 @@ function ScreenThread({
       <AdvisorText
         text={screen.question}
         heading="h1"
-        className="text-[1.5rem] leading-[1.1] tracking-[-0.006em] sm:text-[1.875rem]"
+        className="text-[1.5rem] leading-[1.1] sm:text-[1.875rem]"
         style={latest === null ? { viewTransitionName: 'advisor-question' } : undefined}
       />
       <div onMouseUp={onMouseUp} onMouseMove={onMouseMove} className={GAP}>
