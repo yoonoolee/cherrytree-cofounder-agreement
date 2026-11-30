@@ -102,7 +102,7 @@
         },
         {
           "item": "Vesting schedule length",
-          "notes": "Explain vesting simply: each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. The standard is four years (48 months) with a one-year cliff, vesting monthly after that. Offer it as the default, and recommend it strongly even if they lean toward something else."
+          "notes": "Each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. The standard is four years (48 months) with a one-year cliff, vesting monthly after that. Offer it as the default, and recommend it strongly even if they lean toward something else."
         },
         {
           "item": "Vesting cliff",
