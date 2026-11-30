@@ -102,7 +102,7 @@
         },
         {
           "item": "Vesting schedule length",
-          "notes": "Each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. The standard is four years (48 months) with a one-year cliff, vesting monthly after that. Offer it as the default, and recommend it strongly even if they lean toward something else."
+          "notes": "Each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. The standard, and Cherrytree's strong recommendation even if they lean toward something else, is four years (48 months) with a one-year cliff, vesting monthly after that."
         },
         {
           "item": "Vesting cliff",
@@ -118,11 +118,12 @@
         },
         {
           "item": "Vesting during extended leave",
-          "notes": "Like parental or medical leave: vesting continues or pauses. The default is that vesting continues for the first 30 days, then pauses until they return."
+          "notes": "Like parental or medical leave: vesting continues or pauses.",
+          "tips": "The default is that vesting continues for the first 30 days, then pauses until they return."
         },
         {
           "item": "What happens to unvested shares if the company is sold",
-          "notes": "None, single-trigger or double-trigger. Unvested shares can vest right away on a sale (single-trigger), or only if the cofounder is let go or their role is cut after the sale (double-trigger). Buyers generally prefer double-trigger because it keeps the team in place. Recommend double-trigger unless they have a reason to want something else. Use standard definitions of \"let go\" and \"role cut,\" and don't negotiate them in conversation."
+          "notes": "None, single-trigger, or double-trigger. Unvested shares can vest right away on a sale (single-trigger), or only if the cofounder is let go or their role is cut after the sale (double-trigger). Buyers generally prefer double-trigger because it keeps the team in place. Cherrytree recommends double-trigger unless they have a reason to want something else. Use standard definitions of \"let go\" and \"role cut,\" and don't negotiate them in conversation."
         },
         {
           "item": "How much of the unvested shares vest on a sale",
@@ -149,7 +150,7 @@
         },
         {
           "item": "Decisions every cofounder must agree to",
-          "notes": "Ask which decisions feel important enough that every cofounder should have to agree. Common ones are selling or merging the company, raising money or issuing new shares, adding a cofounder, granting equity, major pivots, large contracts, and taking on significant debt. Offer these as suggestions, not a checklist. Removing a cofounder shouldn't be on the list, because that person could block it."
+          "notes": "Ask which decisions feel important enough that every cofounder should have to agree. Common ones, if they want ideas, are selling or merging the company, raising money or issuing new shares, adding a cofounder, granting equity, major pivots, large contracts, and taking on significant debt. They are suggestions, not a checklist. Removing a cofounder shouldn't be on the list, because that person could block it."
         },
         {
           "item": "Whether votes are equal or weighted by ownership",
@@ -165,7 +166,7 @@
         },
         {
           "item": "What happens when they're stuck on something big",
-          "notes": "The default is mediation with a neutral third party, and if that doesn't work, nothing changes and the proposed action doesn't happen. Some teams would rather name a trusted advisor or board member to decide. If the cofounders have a personal relationship, recommend mediation. For two-cofounder teams, mention that a trusted advisor is the only way to actually break a deadlock rather than leave it standing, which matters later if one of them ever needs to be removed."
+          "notes": "The default is mediation with a neutral third party, and if that doesn't work, nothing changes and the proposed action doesn't happen. Some teams would rather name a trusted advisor or board member to decide. Mediation suits cofounders with a personal relationship. For two-cofounder teams, mention that a trusted advisor is the only way to actually break a deadlock rather than leave it standing, which matters later if one of them ever needs to be removed."
         },
         {
           "item": "The trusted advisor's name",
@@ -323,7 +324,7 @@
       "checklist": [
         {
           "item": "How disputes about the agreement are resolved",
-          "notes": "Make clear this is different from the deadlock process in the governance section, which covers business decisions. This one covers disagreements about what the agreement means or whether someone kept to it. The default is mediation first, then binding arbitration if that fails. Explain that arbitration is usually faster and more private than court, but harder to appeal. Don't say whether arbitration is enforceable in their situation; suggest a lawyer instead."
+          "notes": "This is different from the deadlock process in the governance section, which covers business decisions. This one covers disagreements about what the agreement means or whether someone kept to it. The default is mediation first, then binding arbitration if that fails. Arbitration is usually faster and more private than court, but harder to appeal. Don't say whether arbitration is enforceable in their situation; suggest a lawyer instead."
         },
         {
           "item": "Which state's law governs the agreement",
