@@ -31,6 +31,7 @@ SESSION = f"/v1/projects/{PROJECT_ID}/advisor/session"
 TURNS = f"/v1/projects/{PROJECT_ID}/advisor/turns"
 BTW = f"/v1/projects/{PROJECT_ID}/advisor/btw"
 SKIP = f"/v1/projects/{PROJECT_ID}/advisor/skip"
+RESET = f"/v1/projects/{PROJECT_ID}/reset"
 REPLY = "We met at a park in middle school. We talked about starting something for years."
 
 
@@ -153,10 +154,37 @@ async def test_skipping_ends_the_interview_with_the_answers_so_far(
     assert again.status_code == 409
 
 
-async def test_skipping_does_not_exist_without_dev_tools(client: httpx.AsyncClient) -> None:
+async def test_resetting_starts_the_project_over(
+    client: httpx.AsyncClient, db: AsyncClient, dev_tools: None
+) -> None:
+    await client.post(SESSION, headers=headers())
+    fresh = await state(db)
+    use_model(FakeModel(message(text(advisor_json(question="Are you incorporated?")))))
+    await send(client, REPLY)
+    project = project_ref(db, PROJECT_ID)
+    await project.collection("draft").document("current").set({"version": 1})
+    await project.update({"draftStatus": "ready", "draftStartedAt": datetime.now(UTC)})
+
+    response = await client.post(RESET, headers=headers())
+
+    assert response.status_code == 204
+    for collection in ("turns", "transcript", "draft"):
+        assert [doc async for doc in project.collection(collection).stream()] == []
+    after = (await project.get()).to_dict() or {}
+    assert after["draftStatus"] is None
+    assert "draftStartedAt" not in after
+    reset = await state(db)
+    assert (reset["turnCount"], reset["complete"]) == (0, False)
+    assert reset["sections"] == fresh["sections"]
+
+
+@pytest.mark.parametrize("path", [SKIP, RESET])
+async def test_dev_tools_do_not_exist_without_dev_tools(
+    client: httpx.AsyncClient, path: str
+) -> None:
     get_settings.cache_clear()
     await client.post(SESSION, headers=headers())
-    response = await client.post(SKIP, headers=headers())
+    response = await client.post(path, headers=headers())
     assert response.status_code == 404
 
 

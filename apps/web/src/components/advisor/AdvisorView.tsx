@@ -4,10 +4,9 @@ import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
 import BottomBox, { type BottomBoxContent } from './BottomBox.tsx';
 import BtwPopup from './BtwPopup.tsx';
+import DevTools from './DevTools.tsx';
 import ScreenThread, { type SelectedText } from './ScreenThread.tsx';
 import SectionMenu from './SectionMenu.tsx';
-import SkipToEnd from './SkipToEnd.tsx';
-import UseLatestInterview from './UseLatestInterview.tsx';
 import StartDraftButton from '../draft/StartDraftButton.tsx';
 import LeavePrompt from '../LeavePrompt.tsx';
 import ProjectLayout from '../ProjectLayout.tsx';
@@ -48,7 +47,7 @@ const drawnKey = (turn: number) => `drawn:${turn}`;
  */
 function AdvisorView({ projectId }: { projectId: string }) {
   const advisor = useAdvisor(projectId);
-  const { live, error, send } = useAdvisorTurn(projectId);
+  const { live, error, send, clear } = useAdvisorTurn(projectId);
   const btws = useAdvisorBtw(projectId);
   // A turn's highlights often stream in together; they draw one by one, green then red. The
   // output has every highlight before the answer, so once the answer starts no more are coming.
@@ -175,8 +174,16 @@ function AdvisorView({ projectId }: { projectId: string }) {
       pinHeader
       nav={
         <div className="flex items-center gap-4">
-          {env.devTools && <UseLatestInterview projectId={projectId} />}
-          {env.devTools && <SkipToEnd projectId={projectId} />}
+          {env.devTools && (
+            <DevTools
+              projectId={projectId}
+              onReset={() => {
+                clear();
+                setReply('');
+                setMovedOn(null);
+              }}
+            />
+          )}
           <SectionMenu
             sectionName={screen.sectionName}
             progress={advisorProgress(state, screen.sectionName)}

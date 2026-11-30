@@ -28,8 +28,8 @@ Outstanding tasks for the Cherrytree platform.
 
 ### Dev-only test shortcuts
 
-- [ ] The interview's **Skip to the end** button is for testing on localhost and dev only. It shows only in dev builds (`env.devTools`), and its agent endpoint returns 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
-- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts`, `UseLatestInterview.tsx` and its line in `AdvisorView.tsx`.
+- [ ] The interview's **Skip to the end** and **Reset** buttons (`DevTools.tsx`) are for testing on localhost and dev only. They show only in dev builds (`env.devTools`), and their agent endpoints return 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
+- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts` and its button in `DevTools.tsx`.
 
 ### Stripe go-live (prod is on test mode today)
 

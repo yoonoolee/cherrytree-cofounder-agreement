@@ -16,7 +16,12 @@ from fastapi.sse import EventSourceResponse
 from google.cloud.firestore import AsyncClient
 from langfuse import Langfuse, get_client, is_langfuse_span
 
-from cherrytree_agent.advisor.session import InterviewNotOpenError, end_interview, start_session
+from cherrytree_agent.advisor.session import (
+    InterviewNotOpenError,
+    end_interview,
+    reset_project,
+    start_session,
+)
 from cherrytree_agent.advisor.turn import (
     BtwInput,
     RunRequest,
@@ -207,6 +212,17 @@ def create_app() -> FastAPI:
             await end_interview(db, caller.project_id)
         except InterviewNotOpenError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, "The interview is not open") from error
+
+    @app.post(
+        "/v1/projects/{project_id}/reset",
+        status_code=status.HTTP_204_NO_CONTENT,
+        dependencies=[Depends(require_dev_tools)],
+    )
+    async def project_reset(
+        caller: Annotated[Caller, Depends(require_project_admin)],
+        db: Annotated[AsyncClient, Depends(get_db)],
+    ) -> None:
+        await reset_project(db, caller.project_id)
 
     # Ad hoc dev tool (devtools/upgrade_interview.py); delete with that folder.
     @app.post(

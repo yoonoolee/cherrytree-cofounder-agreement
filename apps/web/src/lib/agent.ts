@@ -222,6 +222,11 @@ export async function skipInterview(projectId: string): Promise<void> {
   await post(`${advisorPath(projectId)}/skip`, {});
 }
 
+/** Dev and local only: deletes the interview and draft and opens a fresh interview. */
+export async function resetProject(projectId: string): Promise<void> {
+  await post(`${projectPath(projectId)}/reset`, {});
+}
+
 /** Ad hoc, dev and local only: moves the interview onto the current `interview.json`. */
 export async function upgradeInterview(projectId: string): Promise<void> {
   await post(`${advisorPath(projectId)}/upgrade`, {});
