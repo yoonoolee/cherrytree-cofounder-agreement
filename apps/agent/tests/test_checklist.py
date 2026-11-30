@@ -22,8 +22,6 @@ from cherrytree_agent.contracts.models import (
     Highlight,
     Screen,
 )
-from cherrytree_agent.tools.context import ToolContext, ToolError
-from cherrytree_agent.tools.highlights import AddGreenHighlightsInput, add_green_highlights
 from tests.helpers import advisor_json, followup_update, item_update, status_update
 
 REPLY = "we met at a park in middle school. we talked about starting something for years"
@@ -55,10 +53,6 @@ def working_state(
     return AdvisorWorkingState.start(
         two_sections(), kind=kind, index=2, replies={2: REPLY} if replies is None else replies
     )
-
-
-def context(state: AdvisorWorkingState) -> ToolContext:
-    return ToolContext(db=None, project_id="org_1", advisor=state)  # type: ignore[arg-type]
 
 
 def updates(*items: dict[str, Any]) -> list[ChecklistUpdate]:
@@ -109,26 +103,20 @@ def test_the_guides_name_every_section_and_each_item_note() -> None:
 
 
 # ---------------------------------------------------------------------------
-# add_green_highlights
+# Green highlights
 # ---------------------------------------------------------------------------
 
 
-async def test_green_highlights_store_positions_and_report_bad_quotes() -> None:
+def test_green_highlights_store_positions_once_and_leave_out_quotes_that_do_not_fit() -> None:
     state = working_state(replies={2: "we met at a park. a park near home"})
-    result = await add_green_highlights(
-        context(state),
-        AddGreenHighlightsInput(quotes=["we met", "a park", "on a boat", "we met"]),
-    )
+    state.add_green_highlights(["we met", "a park", "on a boat", "", "we met"])
     assert state.green_highlights == [Highlight(text="we met", start=0, end=6)]
-    assert "Added 1." in result
-    assert '"a park" appears 2 times' in result
-    assert '"on a boat" is not in the reply' in result
 
 
-async def test_green_highlights_are_refused_in_a_btw() -> None:
+def test_green_highlights_are_left_out_in_a_btw() -> None:
     state = working_state(kind="btw", replies={})
-    with pytest.raises(ToolError, match="btw"):
-        await add_green_highlights(context(state), AddGreenHighlightsInput(quotes=["we met"]))
+    state.add_green_highlights(["we met"])
+    assert state.green_highlights == []
 
 
 # ---------------------------------------------------------------------------
@@ -229,26 +217,35 @@ def test_an_invalid_update_applies_none_of_the_output(change: dict[str, Any]) ->
 def test_a_message_that_does_not_fit_applies_none_of_the_updates() -> None:
     state = working_state()
     before = state.snapshot()
-    output = advisor_json("no_such_followup", updates=[status_update("c_1", "done", "Acme")])
+    output = advisor_json(
+        "no_such_followup", updates=[status_update("c_1", "done", "Acme")], green=["a park"]
+    )
     with pytest.raises(MessageError, match="not an open follow-up"):
         apply_output(state, output)
-    assert state.sections == before.sections
+    assert (state.sections, state.green_highlights) == (before.sections, [])
 
 
 def test_updates_apply_before_the_message_that_asks_them() -> None:
     state = working_state()
     saved = apply_output(
-        state, advisor_json("f_park", updates=[followup_update("f_park", "a park", "Which park?")])
+        state,
+        advisor_json(
+            "f_park",
+            updates=[followup_update("f_park", "a park", "Which park?")],
+            green=["middle school", "not in the reply"],
+        ),
     )
     assert saved.message.model_dump(by_alias=True)["followupId"] == "f_park"
     assert [update.id for update in saved.updates] == ["f_park"]
     assert state.screen.followups[0].status == "current"
+    assert state.green_highlights == [Highlight(text="middle school", start=20, end=33)]
 
 
 def test_the_checklist_is_refused_in_a_btw() -> None:
     state = working_state(kind="btw", replies={})
     output = json.dumps(
         {
+            "greenHighlights": [],
             "updates": [status_update("c_1", "done")],
             "message": {"type": "answer", "text": "Yes.", "sources": []},
         }

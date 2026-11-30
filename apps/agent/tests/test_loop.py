@@ -1,11 +1,10 @@
-import json
 from typing import Any
 
 import pytest
 
 from cherrytree_agent.advisor.config import ADVISOR
 from cherrytree_agent.advisor.interview import initial_state
-from cherrytree_agent.advisor.working_state import AdvisorWorkingState
+from cherrytree_agent.advisor.working_state import AdvisorWorkingState, render_checklist
 from cherrytree_agent.llm.loop import (
     IncompleteResponseError,
     RefusalError,
@@ -43,20 +42,18 @@ async def run(
 
 async def test_runs_tools_until_the_model_answers() -> None:
     ctx = context()
-    handler = RecordingHandler()
-    change = {"quotes": ["in 2011"]}
     model = FakeModel(
-        message(tool_use("t1", "add_green_highlights", change), stop_reason="tool_use"),
+        message(tool_use("t1", "read_project", {"part": "checklist"}), stop_reason="tool_use"),
         message(text('{"done": true}')),
     )
-    result = await run(model, ctx, handler)
+    result = await run(model, ctx)
 
     assert ctx.advisor is not None
-    assert [h.text for h in ctx.advisor.green_highlights] == ["in 2011"]
-    assert handler.tool_inputs["t1"] == json.dumps(change)
     assert [m["role"] for m in result.messages] == ["user", "assistant", "user", "assistant"]
-    assert result.messages[2]["content"][0]["tool_use_id"] == "t1"
-    assert "is_error" not in result.messages[2]["content"][0]
+    [tool_result] = result.messages[2]["content"]
+    assert tool_result["tool_use_id"] == "t1"
+    assert "is_error" not in tool_result
+    assert tool_result["content"] == render_checklist(ctx.advisor.sections)
     assert result.text == '{"done": true}'
     # The second call sees the tool result.
     assert model.calls[1]["messages"][-1]["content"][0]["type"] == "tool_result"
@@ -65,8 +62,8 @@ async def test_runs_tools_until_the_model_answers() -> None:
 async def test_tool_errors_go_back_to_the_model() -> None:
     model = FakeModel(
         message(
-            tool_use("t1", "add_green_highlights", {"quotes": ["not in the reply"]}),
-            tool_use("t2", "add_green_highlights", {"bad": "input"}),
+            tool_use("t1", "withdraw_edit", {"edit": "e1"}),
+            tool_use("t2", "read_project", {"bad": "input"}),
             tool_use("t3", "no_such_tool", {}),
             stop_reason="tool_use",
         ),
@@ -76,7 +73,7 @@ async def test_tool_errors_go_back_to_the_model() -> None:
     results = result.messages[2]["content"]
     assert [r["tool_use_id"] for r in results] == ["t1", "t2", "t3"]
     assert all(r["is_error"] for r in results)
-    assert "Nothing was added" in results[0]["content"]
+    assert "no draft" in results[0]["content"]
     assert "Invalid input" in results[1]["content"]
     assert "Unknown tool" in results[2]["content"]
 

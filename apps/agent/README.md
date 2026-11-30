@@ -51,7 +51,7 @@ gcloud iam service-accounts add-iam-policy-binding agent-service@<projectId>.iam
   --project=<projectId> --member=user:<google-account> --role=roles/iam.serviceAccountTokenCreator
 ```
 
-`ANTHROPIC_API_KEY` comes from your shell (macOS keychain, read in `~/.zshrc`). Langfuse tracing is on only when `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` are set: from the shell the same way locally, from Secret Manager on Cloud Run. Traces go to the Langfuse Cloud US project of the environment (`LANGFUSE_BASE_URL`), one session per project id, tagged `local` or `dev` (`LANGFUSE_TRACING_ENVIRONMENT`, set by the npm scripts). An Advisor turn or btw is one trace, `advisor_run`, with a step per stage: `load_context` (Firestore reads), `build_input` (the input as the model gets it), `call_model` (each model call, with any tools under it), `apply_output` (the updates and message applied, or why they were rejected) and `save` (the Firestore transaction). Non-secret settings are in `.env.cherrytree-cofounder-agree-dev` (committed).
+`ANTHROPIC_API_KEY` comes from your shell (macOS keychain, read in `~/.zshrc`). Langfuse tracing is on only when `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` are set: from the shell the same way locally, from Secret Manager on Cloud Run. Traces go to the Langfuse Cloud US project of the environment (`LANGFUSE_BASE_URL`), one session per project id, tagged `local` or `dev` (`LANGFUSE_TRACING_ENVIRONMENT`, set by the npm scripts). An Advisor turn or btw is one trace, `advisor_run`, with a step per stage: `load_context` (Firestore reads), `build_input` (the input as the model gets it), `call_model` (each model call, with any tools under it), `apply_output` (the highlights, updates and message applied, or why they were rejected) and `save` (the Firestore transaction). Non-secret settings are in `.env.cherrytree-cofounder-agree-dev` (committed).
 
 ## Drafting job
 
@@ -109,7 +109,7 @@ Where each agent's behavior and content live. Paths are under `src/cherrytree_ag
 | What | Where | Notes |
 |------|-------|-------|
 | System prompts | `prompts/advisor.md`, `drafting.md`, `review.md`, `editing.md` | When and why to use each tool; tone; what never to state |
-| Tool descriptions | `tools/highlights.py` (Advisor, not offered today), `tools/draft.py` (Review), `tools/rag.py`, `tools/project.py` | What a tool does and what each field means. Don't repeat the prompt |
+| Tool descriptions | `tools/draft.py` (Review), `tools/rag.py`, `tools/project.py` | What a tool does and what each field means. Don't repeat the prompt |
 | Model, effort, tools per agent | `advisor/config.py`, `drafting/config.py`, `review/config.py`, `editing/config.py` | `max_tokens` default in `llm/config.py` |
 | Web search and fetch | `tools/registry.py` (`web_search`, `web_fetch`) | Tool versions; fetch size limit |
 | Interview | `content/interview.json` | `opener` (the first question), then sections (`id`, `name`, `guide`), each with a `checklist` of `{item, notes?, tips?}`. Section guides, item notes and tips (shared only when the user asks or seems unsure) go to the Advisor's system prompt; the checklist starts each project, and the Advisor adds to it. Guides, notes and tips apply from the next Advisor reply; the opener and checklist only to interviews started after the edit |

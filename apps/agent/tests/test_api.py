@@ -24,7 +24,6 @@ from tests.helpers import (
     message,
     status_update,
     text,
-    tool_use,
     use_model,
 )
 
@@ -185,6 +184,7 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
                             ),
                             status_update("company_2", "skipped", "Covered here."),
                         ],
+                        green=["middle school"],
                     )
                 )
             )
@@ -195,8 +195,14 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
 
     assert response.headers["content-type"].startswith("text/event-stream")
     stream = events(response)
-    assert [e["type"] for e in stream if e["type"] != "answer_delta"] == ["red_highlight", "done"]
-    assert stream[0] == {
+    assert [e["type"] for e in stream if e["type"] != "answer_delta"] == [
+        "green_highlight",
+        "red_highlight",
+        "done",
+    ]
+    green = {"text": "middle school", "start": 20, "end": 33}
+    assert stream[0] == {"type": "green_highlight", "highlight": green}
+    assert stream[1] == {
         "type": "red_highlight",
         "followupId": "f_idea",
         "highlight": {
@@ -217,13 +223,13 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
         "sources": [],
     }
     assert stream[-1] == {"type": "done", "index": 0, "message": done_message}
-    # One model call: the checklist updates come in the output, not through a tool.
+    # One model call: highlights and checklist updates come in the output, not through a tool.
     assert len(model.calls) == 1
 
     [turn] = await saved(db, "turns")
     assert (turn["kind"], turn["uid"], turn["screen"]) == ("turn", ADMIN, "screen_1")
     assert turn["reply"] == REPLY
-    assert turn["greenHighlights"] == []
+    assert turn["greenHighlights"] == [green]
     assert turn["message"] == done_message
 
     [entry] = await saved(db, "transcript")
@@ -265,7 +271,9 @@ async def test_a_message_that_does_not_fit_is_rewritten(
             message(
                 text(
                     advisor_json(
-                        "no_such_followup", updates=[followup_update("f_x", "middle school")]
+                        "no_such_followup",
+                        updates=[followup_update("f_x", "middle school")],
+                        green=["a park"],
                     )
                 )
             ),
@@ -275,9 +283,16 @@ async def test_a_message_that_does_not_fit_is_rewritten(
     response = await send(client, REPLY)
 
     stream = events(response)
-    assert [e["type"] for e in stream] == ["red_highlight", "withdraw_red_highlights", "done"]
+    assert [e["type"] for e in stream] == [
+        "green_highlight",
+        "red_highlight",
+        "withdraw_highlights",
+        "done",
+    ]
     assert stream[-1]["message"]["type"] == "next_question"
     assert (await state(db))["screens"][0]["followups"] == []
+    [turn] = await saved(db, "turns")
+    assert turn["greenHighlights"] == []
     correction = model.calls[1]["messages"][-1]
     assert correction["role"] == "user"
     assert "no_such_followup is not an open follow-up" in correction["content"]
@@ -295,14 +310,9 @@ async def test_a_btw_answers_and_changes_only_the_history(
 ) -> None:
     await client.post(SESSION, headers=headers())
     before = await state(db)
+    answer = json.loads(btw_json("Plenty of founders met young."))
     model = use_model(
-        FakeModel(
-            message(
-                tool_use("t1", "add_green_highlights", {"quotes": ["middle school"]}),
-                stop_reason="tool_use",
-            ),
-            message(text(btw_json("Plenty of founders met young."))),
-        )
+        FakeModel(message(text(json.dumps(answer | {"greenHighlights": ["middle school"]}))))
     )
 
     response = await ask_btw(client, "middle school", "Is that unusual?", 0)
@@ -314,9 +324,6 @@ async def test_a_btw_answers_and_changes_only_the_history(
         "text": "Plenty of founders met young.",
         "sources": [],
     }
-    tool_result = model.calls[1]["messages"][-1]["content"][0]
-    assert tool_result["is_error"] is True
-    assert "btw" in tool_result["content"]
     sent = model.calls[0]["messages"][-1]["content"]
     assert "<checklist>" in sent[0]["text"]
     assert "<selected_text>\nmiddle school\n</selected_text>" in sent[1]["text"]

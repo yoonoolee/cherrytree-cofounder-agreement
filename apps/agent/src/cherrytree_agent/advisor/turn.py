@@ -202,9 +202,9 @@ def _cached_history(run: PreparedRun) -> list[dict[str, Any]]:
 
 
 def apply_output(state: AdvisorWorkingState, text: str) -> AdvisorOutput:
-    """The run's output, checked against the interview and applied to it: the checklist updates,
-    then a turn's message. If any of it does not fit, none of it applies. Returns it with the
-    message as saved."""
+    """The run's output, checked against the interview and applied to it: the green highlights,
+    the checklist updates, then a turn's message. If an update or the message does not fit, none of
+    it applies. Returns it with the message as saved."""
     try:
         output = AdvisorOutput.model_validate_json(text)
     except ValidationError as error:
@@ -219,6 +219,7 @@ def apply_output(state: AdvisorWorkingState, text: str) -> AdvisorOutput:
         )
     before = state.snapshot()
     try:
+        state.add_green_highlights(output.green_highlights)
         state.apply_updates(output.updates)
         if isinstance(message, AdvisorMessage):
             output = output.model_copy(update={"message": state.apply_message(message)})
@@ -246,6 +247,7 @@ def _apply_traced(state: AdvisorWorkingState, text: str) -> AdvisorOutput:
             raise
         span.update(
             output={
+                "greenHighlights": [highlight.text for highlight in state.green_highlights],
                 "updates": [f"{update.op} {update.id}" for update in output.updates],
                 "message": output.message.type,
             }

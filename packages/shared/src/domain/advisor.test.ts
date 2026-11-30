@@ -110,7 +110,7 @@ describe('advisorOutputSchema as JSON Schema', () => {
     expect(Object.keys(jsonSchema.properties ?? {})).toEqual(jsonSchema.required);
   });
 
-  it('takes checklist updates, then a turn message or a btw answer', () => {
+  it('takes green highlights and checklist updates, then a turn message or a btw answer', () => {
     const update = {
       op: 'status',
       id: 'company_1',
@@ -120,13 +120,14 @@ describe('advisorOutputSchema as JSON Schema', () => {
       status: 'done',
       answer: 'Acme',
     };
-    expect(advisorOutputSchema.parse({ updates: [update], message })).toEqual({
-      updates: [update],
-      message,
-    });
+    const output = { greenHighlights: ['Acme'], updates: [update], message };
+    expect(advisorOutputSchema.parse(output)).toEqual(output);
     const answer = { type: 'answer', text: 'Yes.', sources: [] };
-    expect(advisorOutputSchema.parse({ updates: [], message: answer }).message).toEqual(answer);
+    expect(
+      advisorOutputSchema.parse({ greenHighlights: [], updates: [], message: answer }).message,
+    ).toEqual(answer);
     expect(Object.keys(z.toJSONSchema(advisorOutputSchema).properties ?? {})).toEqual([
+      'greenHighlights',
       'updates',
       'message',
     ]);

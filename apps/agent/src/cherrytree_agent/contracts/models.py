@@ -184,6 +184,7 @@ class AdvisorOutput(BaseModel):
         extra="forbid",
         populate_by_name=True,
     )
+    green_highlights: Annotated[list[str], Field(alias="greenHighlights")]
     updates: list[ChecklistUpdate]
     message: AdvisorMessage | BtwMessage
 
@@ -493,13 +494,12 @@ class AdvisorRedHighlightEvent(BaseModel):
     highlight: TurnHighlight
 
 
-class AdvisorWithdrawRedHighlightsEvent(BaseModel):
+class AdvisorWithdrawHighlightsEvent(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
-    type: Literal["withdraw_red_highlights"]
-    followup_ids: Annotated[list[str], Field(alias="followupIds")]
+    type: Literal["withdraw_highlights"]
 
 
 class AdvisorAnswerDeltaEvent(BaseModel):
@@ -573,7 +573,7 @@ type DraftDocumentRequest = DraftFromMarkdownRequest | DraftApplyReviewRequest
 type AdvisorStreamEvent = (
     AdvisorGreenHighlightEvent
     | AdvisorRedHighlightEvent
-    | AdvisorWithdrawRedHighlightsEvent
+    | AdvisorWithdrawHighlightsEvent
     | AdvisorAnswerDeltaEvent
     | AdvisorDoneEvent
     | AdvisorBtwDoneEvent

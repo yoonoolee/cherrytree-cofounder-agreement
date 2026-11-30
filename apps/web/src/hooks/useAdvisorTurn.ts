@@ -66,12 +66,8 @@ export function useAdvisorTurn(projectId: string): AdvisorTurnControls {
               ],
             }));
             break;
-          case 'withdraw_red_highlights':
-            update((turn) => ({
-              redHighlights: turn.redHighlights.filter(
-                (red) => !event.followupIds.includes(red.followupId),
-              ),
-            }));
+          case 'withdraw_highlights':
+            update(() => ({ greenHighlights: [], redHighlights: [] }));
             break;
           case 'answer_delta':
             update((turn) => ({ answer: turn.answer + event.text }));

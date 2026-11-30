@@ -35,7 +35,7 @@ def test_every_call_uses_the_designed_settings() -> None:
 def test_the_advisor_message_keeps_the_streaming_order() -> None:
     schema = ADVISOR.output_schema
     assert schema is not None
-    assert schema["required"] == ["updates", "message"]
+    assert schema["required"] == ["greenHighlights", "updates", "message"]
     turn_message = schema["$defs"]["AdvisorMessage"]
     assert turn_message["required"] == [
         "type",
@@ -54,9 +54,6 @@ def test_our_tools_are_strict_and_server_tools_are_declared_by_type() -> None:
     for name in ("read_project", "search_rag"):
         assert tools[name]["strict"] is True
         assert tools[name]["input_schema"]["additionalProperties"] is False
-    # The highlight tool streams its input, so green highlights show as they are written.
-    [highlights] = definitions(("add_green_highlights",))
-    assert highlights["eager_input_streaming"] is True
 
 
 def test_cost_counts_every_attempt_cache_write_ttl_and_search() -> None:
@@ -129,7 +126,7 @@ class _FakeStream:
         return self.final
 
 
-async def test_call_model_streams_text_and_tool_input_to_the_handler(
+async def test_call_model_streams_text_to_the_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     final = message(text('{"a": 1}'))
@@ -139,13 +136,10 @@ async def test_call_model_streams_text_and_tool_input_to_the_handler(
             type="content_block_delta", index=index, delta=SimpleNamespace(**fields)
         )
 
-    tool = SimpleNamespace(type="tool_use", id="t1", name="add_green_highlights")
     events = [
         SimpleNamespace(type="message_start"),
         delta(0, type="text_delta", text='{"a"'),
-        SimpleNamespace(type="content_block_start", index=1, content_block=tool),
-        delta(1, type="input_json_delta", partial_json='{"quotes": ['),
-        delta(1, type="input_json_delta", partial_json='"x"]}'),
+        delta(1, type="input_json_delta", partial_json='{"query": "x"}'),
         delta(0, type="text_delta", text=": 1}"),
     ]
     stream = _FakeStream(events, final)
@@ -165,5 +159,4 @@ async def test_call_model_streams_text_and_tool_input_to_the_handler(
     assert result is final
     assert handler.starts == 1
     assert handler.text == '{"a": 1}'
-    assert handler.tool_inputs == {"t1": '{"quotes": ["x"]}'}
     assert stream.params["model"] == "claude-opus-5-5"

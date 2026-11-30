@@ -1,10 +1,9 @@
 """Turns what the Advisor writes into UI events as it is generated.
 
-- Red highlights: each `add_followup` update in the output is sent once its quote is complete and
-  found once in a reply on the screen, checked as applying it will check it. Output that is not
-  applied (an earlier call's text, or output sent back to be rewritten) withdraws them.
-- Green highlights: the highlight tool streams its input (eager input streaming); each quote is
-  sent once it is complete and found once in the reply.
+- Highlights: each quote in `greenHighlights`, and each `add_followup` update's, is sent once it is
+  complete and found where applying the output will look for it: a green one once in the reply, a
+  red one once in a reply on the screen. Output that is not applied (an earlier call's text, or
+  output sent back to be rewritten) withdraws them.
 - The message: its `answer` (a btw: its `text`) streams as deltas. The rest is sent only with the
   saved turn.
 """
@@ -20,7 +19,7 @@ from cherrytree_agent.contracts.models import (
     AdvisorGreenHighlightEvent,
     AdvisorRedHighlightEvent,
     AdvisorStreamEvent,
-    AdvisorWithdrawRedHighlightsEvent,
+    AdvisorWithdrawHighlightsEvent,
     Highlight,
 )
 
@@ -46,13 +45,13 @@ class AdvisorStreamParser:
         """Off once the output is being rewritten: the saved message replaces what streamed."""
         self._green_sent: list[Highlight] = []
         self._red_sent: list[str] = []
-        """Follow-up ids whose red highlight was sent from the current call's output."""
+        """The highlights sent from the current call's output; red ones by follow-up id."""
         self._text = ""
         self._answer_sent = ""
 
     async def on_message_start(self) -> None:
         # Only the final call's output is applied; what an earlier call wrote is not it.
-        await self._withdraw_red()
+        await self._withdraw()
         self._text = ""
         self._answer_sent = ""
 
@@ -61,6 +60,7 @@ class AdvisorStreamParser:
         if self.state.kind == "turn":
             output = _partial(self._text)
             if isinstance(output, dict):
+                await self._send_green(output.get("greenHighlights"))
                 await self._send_red(output.get("updates"))
         if not self.stream_answer:
             return
@@ -75,24 +75,16 @@ class AdvisorStreamParser:
                 self._answer_sent = answer
                 await self.events.put(AdvisorAnswerDeltaEvent(type="answer_delta", text=delta))
 
-    async def on_tool_input(self, tool_use_id: str, name: str, partial_json: str) -> None:
-        if self.state.kind == "btw" or name != "add_green_highlights":
-            return
-        tool_input = _partial(partial_json)
-        if isinstance(tool_input, dict):
-            await self._send_green(tool_input.get("quotes"))
-
     async def _send_green(self, quotes: object) -> None:
         if not isinstance(quotes, list):
             return
-        reply = self.state.replies[self.state.index]
         for quote in quotes:
-            if not isinstance(quote, str) or not quote.strip():
+            if not isinstance(quote, str):
                 continue
-            start = reply.find(quote)
-            if start == -1 or reply.find(quote, start + 1) != -1:
+            try:
+                highlight = self.state.green_highlight(quote)
+            except ChecklistError:
                 continue
-            highlight = Highlight(text=quote, start=start, end=start + len(quote))
             if highlight not in self._green_sent:
                 self._green_sent.append(highlight)
                 await self.events.put(
@@ -121,11 +113,8 @@ class AdvisorStreamParser:
                 )
             )
 
-    async def _withdraw_red(self) -> None:
-        if self._red_sent:
-            await self.events.put(
-                AdvisorWithdrawRedHighlightsEvent(
-                    type="withdraw_red_highlights", followup_ids=self._red_sent
-                )
-            )
+    async def _withdraw(self) -> None:
+        if self._green_sent or self._red_sent:
+            await self.events.put(AdvisorWithdrawHighlightsEvent(type="withdraw_highlights"))
+            self._green_sent = []
             self._red_sent = []

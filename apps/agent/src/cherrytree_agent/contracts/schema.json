@@ -619,6 +619,12 @@
     "AdvisorOutput": {
       "type": "object",
       "properties": {
+        "greenHighlights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "updates": {
           "type": "array",
           "items": {
@@ -637,6 +643,7 @@
         }
       },
       "required": [
+        "greenHighlights",
         "updates",
         "message"
       ],
@@ -1231,7 +1238,7 @@
           "$ref": "#/$defs/AdvisorRedHighlightEvent"
         },
         {
-          "$ref": "#/$defs/AdvisorWithdrawRedHighlightsEvent"
+          "$ref": "#/$defs/AdvisorWithdrawHighlightsEvent"
         },
         {
           "$ref": "#/$defs/AdvisorAnswerDeltaEvent"
@@ -1432,23 +1439,16 @@
       ],
       "additionalProperties": false
     },
-    "AdvisorWithdrawRedHighlightsEvent": {
+    "AdvisorWithdrawHighlightsEvent": {
       "type": "object",
       "properties": {
         "type": {
           "type": "string",
-          "const": "withdraw_red_highlights"
-        },
-        "followupIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "const": "withdraw_highlights"
         }
       },
       "required": [
-        "type",
-        "followupIds"
+        "type"
       ],
       "additionalProperties": false
     },

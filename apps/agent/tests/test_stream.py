@@ -1,5 +1,4 @@
 import asyncio
-import json
 from typing import Any
 
 from cherrytree_agent.advisor.interview import initial_state
@@ -31,14 +30,6 @@ async def write_text(handler: AdvisorStreamParser, *texts: str, chunk: int = 5) 
             await handler.on_text(text[start : start + chunk])
 
 
-async def write_tool(
-    handler: AdvisorStreamParser, tool_id: str, name: str, tool_input: dict[str, Any]
-) -> None:
-    written = json.dumps(tool_input)
-    for end in range(3, len(written) + 3, 3):
-        await handler.on_tool_input(tool_id, name, written[:end])
-
-
 async def test_the_answer_streams_as_deltas() -> None:
     handler, events = parser()
     answer = 'Most founders vest over four years with a one-year "cliff".'
@@ -57,7 +48,7 @@ async def test_a_btw_streams_its_text_and_text_from_an_earlier_call_is_dropped()
 async def test_green_highlights_stream_once_each_when_complete_and_found_once() -> None:
     handler, events = parser()
     quotes = ["middle school", "a", "on a boat", "middle school", "around 15 years ago"]
-    await write_tool(handler, "t1", "add_green_highlights", {"quotes": quotes})
+    await write_text(handler, advisor_json(green=quotes))
     assert drain(events) == [
         {"type": "green_highlight", "highlight": {"text": "middle school", "start": 20, "end": 33}},
         {
@@ -67,9 +58,7 @@ async def test_green_highlights_stream_once_each_when_complete_and_found_once() 
     ]
 
 
-async def test_red_highlights_stream_from_the_output_and_output_not_applied_withdraws_them() -> (
-    None
-):
+async def test_red_highlights_stream_from_the_output_and_output_not_applied_withdraws_all() -> None:
     handler, events = parser()
     updates = [
         status_update("company_2", "skipped"),
@@ -77,22 +66,23 @@ async def test_red_highlights_stream_from_the_output_and_output_not_applied_with
         followup_update("f_gap", None),
         followup_update("f_bad", "not in the reply"),
     ]
-    await write_text(handler, advisor_json("f_park", updates=updates))
+    await write_text(handler, advisor_json("f_park", updates=updates, green=["middle school"]))
     assert drain(events) == [
+        {"type": "green_highlight", "highlight": {"text": "middle school", "start": 20, "end": 33}},
         {
             "type": "red_highlight",
             "followupId": "f_park",
             "highlight": {"turn": 1, "text": "at a park", "start": 7, "end": 16},
-        }
+        },
     ]
 
     # Sent back to be rewritten: the next call starts by withdrawing them.
     await handler.on_message_start()
-    assert drain(events) == [{"type": "withdraw_red_highlights", "followupIds": ["f_park"]}]
+    assert drain(events) == [{"type": "withdraw_highlights"}]
 
 
 async def test_a_btw_streams_no_highlights() -> None:
     handler, events = parser("btw")
-    await write_tool(handler, "t1", "add_green_highlights", {"quotes": ["middle school"]})
-    await write_text(handler, advisor_json(updates=[followup_update("f_park", "at a park")]))
+    output = advisor_json(green=["middle school"], updates=[followup_update("f_park", "at a park")])
+    await write_text(handler, output)
     assert [e["type"] for e in drain(events)] == []

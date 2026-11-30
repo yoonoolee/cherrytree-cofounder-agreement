@@ -55,8 +55,9 @@ export type AdvisorTurnErrorCode = z.infer<typeof advisorTurnErrorCodeSchema>;
  * Server-sent events of a turn or btw, ending with `done` (a turn) or `btw_done` (a btw) once it is
  * saved, or with `error`, which drops everything streamed before it.
  * - `green_highlight`: a fact noted in this turn's reply, as the model writes it.
- * - `red_highlight`: a follow-up's highlight, as the model writes it. `withdraw_red_highlights`
- *   takes back those of a checklist change that was rejected.
+ * - `red_highlight`: a follow-up's highlight, as the model writes it.
+ * - `withdraw_highlights`: takes back every highlight sent so far, from output that was not applied
+ *   (it is being written again).
  * - `answer_delta`: the message's `answer` (a btw: its `text`) as it is written.
  * `done` and `btw_done` carry the saved message, which is authoritative.
  */
@@ -67,7 +68,7 @@ export const advisorStreamEventSchema = z.discriminatedUnion('type', [
     followupId: z.string(),
     highlight: turnHighlightSchema,
   }),
-  z.object({ type: z.literal('withdraw_red_highlights'), followupIds: z.array(z.string()) }),
+  z.object({ type: z.literal('withdraw_highlights') }),
   z.object({ type: z.literal('answer_delta'), text: z.string() }),
   z.object({ type: z.literal('done'), index: z.number().int(), message: advisorMessageSchema }),
   z.object({ type: z.literal('btw_done'), index: z.number().int(), message: btwMessageSchema }),

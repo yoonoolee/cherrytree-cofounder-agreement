@@ -67,13 +67,15 @@ def advisor_json(
     type: str | None = None,
     answer: str | None = None,
     updates: list[dict[str, Any]] | None = None,
+    green: list[str] | None = None,
 ) -> str:
-    """A turn's output: checklist updates, then a follow-up by id, a new screen's question, or the
-    end of the interview."""
+    """A turn's output: green highlights and checklist updates, then a follow-up by id, a new
+    screen's question, or the end of the interview."""
     if type is None:
         type = "followup" if followup_id else "next_question" if question else "interview_complete"
     return json.dumps(
         {
+            "greenHighlights": green or [],
             "updates": updates or [],
             "message": {
                 "type": type,
@@ -87,7 +89,13 @@ def advisor_json(
 
 
 def btw_json(answer: str) -> str:
-    return json.dumps({"updates": [], "message": {"type": "answer", "text": answer, "sources": []}})
+    return json.dumps(
+        {
+            "greenHighlights": [],
+            "updates": [],
+            "message": {"type": "answer", "text": answer, "sources": []},
+        }
+    )
 
 
 def _update(op: str, item_id: str, **fields: Any) -> dict[str, Any]:
@@ -119,7 +127,7 @@ type Step = BetaMessage | Callable[[], Any]
 
 
 class FakeModel:
-    """Plays scripted responses in order, streaming their text and tool inputs in small chunks. A
+    """Plays scripted responses in order, streaming their text in small chunks. A
     callable step runs (awaited if async) before the next response, e.g. to change Firestore
     mid-run."""
 
@@ -141,10 +149,6 @@ class FakeModel:
             if block.type == "text":
                 for start in range(0, len(block.text), 7):
                     await handler.on_text(block.text[start : start + 7])
-            elif block.type == "tool_use":
-                tool_input = json.dumps(block.input)
-                for end in range(7, len(tool_input) + 7, 7):
-                    await handler.on_tool_input(block.id, block.name, tool_input[:end])
         return step
 
 
@@ -157,13 +161,9 @@ class RecordingHandler:
     def __init__(self) -> None:
         self.text = ""
         self.starts = 0
-        self.tool_inputs: dict[str, str] = {}
 
     async def on_message_start(self) -> None:
         self.starts += 1
 
     async def on_text(self, text: str) -> None:
         self.text += text
-
-    async def on_tool_input(self, tool_use_id: str, name: str, partial_json: str) -> None:
-        self.tool_inputs[tool_use_id] = partial_json

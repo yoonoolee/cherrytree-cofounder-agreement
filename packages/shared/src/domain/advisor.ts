@@ -190,11 +190,13 @@ export const checklistUpdateSchema = z.object({
 export type ChecklistUpdate = z.infer<typeof checklistUpdateSchema>;
 
 /**
- * The model's structured output: one schema for turns and btws, so both share the cache. A turn's
- * `updates` apply in order before its message, all or none; a btw's are empty. `updates` comes
- * first, so its red highlights stream before the answer.
+ * The model's structured output: one schema for turns and btws, so both share the cache.
+ * `greenHighlights` quotes the facts the turn's reply settles; a quote not found exactly once in it
+ * is left out. A turn's `updates` apply in order before its message, all or none. A btw's
+ * highlights and updates are empty. Both come first, so the highlights stream before the answer.
  */
 export const advisorOutputSchema = z.object({
+  greenHighlights: z.array(z.string()),
   updates: z.array(checklistUpdateSchema),
   message: z.union([advisorMessageSchema, btwMessageSchema]),
 });

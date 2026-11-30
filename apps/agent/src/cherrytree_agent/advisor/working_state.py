@@ -132,8 +132,8 @@ class AdvisorWorkingState:
 
     # -- Checklist and follow-up changes -----------------------------------------------------
 
-    def add_green_highlight(self, quote: str) -> Highlight:
-        """Notes a fact in this turn's reply. A quote already noted is not added twice."""
+    def green_highlight(self, quote: str) -> Highlight:
+        """Where a fact the turn's reply settles is: one place in that reply."""
         self._refuse_in_btw()
         positions = quote_positions(self.replies[self.index], quote) if quote.strip() else []
         if not positions:
@@ -142,10 +142,18 @@ class AdvisorWorkingState:
             raise ChecklistError(
                 f'"{quote}" appears {len(positions)} times; quote more words so it matches once.'
             )
-        highlight = Highlight(text=quote, start=positions[0], end=positions[0] + len(quote))
-        if highlight not in self.green_highlights:
-            self.green_highlights.append(highlight)
-        return highlight
+        return Highlight(text=quote, start=positions[0], end=positions[0] + len(quote))
+
+    def add_green_highlights(self, quotes: list[str]) -> None:
+        """Notes the facts the turn's reply settles, each once. Highlights only mark the reply, so
+        a quote that doesn't fit is left out rather than failing the turn."""
+        for quote in quotes:
+            try:
+                highlight = self.green_highlight(quote)
+            except ChecklistError:
+                continue
+            if highlight not in self.green_highlights:
+                self.green_highlights.append(highlight)
 
     def followup_highlight(self, quote: str) -> TurnHighlight:
         """Where a new follow-up points: one place in a reply on this screen."""
