@@ -31,6 +31,8 @@
    * filling in and the reply moving up take longer, so the eye can follow them.
    */
   --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Moving something across the screen: a gentle start and a long, soft landing. */
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-rise: rise 360ms var(--ease-soft) both;
   --animate-sweep: sweep 900ms var(--ease-soft) both;
   --animate-fade: fade 260ms ease-out both;
@@ -91,26 +93,65 @@
 }
 
 /*
- * A sent reply moves up into the thread: the first with its question, which shrinks; a follow-up's
- * from the bottom box with the Advisor's answer and question.
+ * A sent reply moves up into the thread (`reply` transition, AdvisorView): the first with its
+ * question, which shrinks; a follow-up's from the bottom box with the Advisor's answer and question.
+ * One piece at a time, the answer, the question, then the reply, each gliding to its place. Each
+ * fades through on the way, the old text gone before the new appears, so text that changes size or
+ * wraps never shows twice. The rest of the page crossfades without moving; the thread scrolls
+ * after, on the same curve (glideScroll.ts).
  */
-::view-transition-group(advisor-question),
-::view-transition-group(advisor-reply),
-::view-transition-group(advisor-followup-answer),
-::view-transition-group(advisor-followup),
-::view-transition-group(advisor-followup-reply),
-::view-transition-old(advisor-question),
-::view-transition-new(advisor-question),
-::view-transition-old(advisor-reply),
-::view-transition-new(advisor-reply),
-::view-transition-old(advisor-followup-answer),
-::view-transition-new(advisor-followup-answer),
-::view-transition-old(advisor-followup),
-::view-transition-new(advisor-followup),
-::view-transition-old(advisor-followup-reply),
-::view-transition-new(advisor-followup-reply) {
-  animation-duration: 680ms;
-  animation-timing-function: var(--ease-soft);
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(reply) {
+    &::view-transition-group(advisor-question),
+    &::view-transition-group(advisor-followup-answer) {
+      --step: 0ms;
+    }
+    &::view-transition-group(advisor-reply),
+    &::view-transition-group(advisor-followup) {
+      --step: 120ms;
+    }
+    &::view-transition-group(advisor-followup-reply) {
+      --step: 240ms;
+    }
+    &::view-transition-group(advisor-question),
+    &::view-transition-group(advisor-reply),
+    &::view-transition-group(advisor-followup-answer),
+    &::view-transition-group(advisor-followup),
+    &::view-transition-group(advisor-followup-reply) {
+      animation-duration: 800ms;
+      animation-timing-function: var(--ease-glide);
+      animation-delay: var(--step);
+      animation-fill-mode: both;
+    }
+    &::view-transition-old(advisor-question),
+    &::view-transition-old(advisor-reply),
+    &::view-transition-old(advisor-followup-answer),
+    &::view-transition-old(advisor-followup),
+    &::view-transition-old(advisor-followup-reply) {
+      animation: vt-fade-out 260ms ease-out var(--step) both;
+    }
+    &::view-transition-new(advisor-question),
+    &::view-transition-new(advisor-reply),
+    &::view-transition-new(advisor-followup-answer),
+    &::view-transition-new(advisor-followup),
+    &::view-transition-new(advisor-followup-reply) {
+      animation: vt-fade-in 520ms ease-out calc(var(--step) + 220ms) both;
+    }
+    &::view-transition-old(root),
+    &::view-transition-new(root) {
+      animation-duration: 360ms;
+    }
+  }
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /*
@@ -202,7 +243,9 @@ body {
 /* Default form control look. In the base layer and without !important, so a component's own
    classes or rules always override it. */
 @layer base {
-  /* Product screens (font-ui): placeholders in the screen's own font and weight. */
+  /* Product screens (font-ui): text fields and their placeholders in the screen's own font and
+     weight, not the default form control look below. */
+  .font-ui :is(input, textarea),
   .font-ui ::placeholder {
     font-family: inherit;
     font-weight: inherit;

@@ -40,7 +40,7 @@ function AskView({ question, value, onChange, onSubmit }: AskViewProps) {
         maxLength={ADVISOR_REPLY_MAX_LENGTH}
         placeholder={ADVISOR_COPY.replyPlaceholder}
         autoFocus
-        className="field-sizing-content min-h-9.5 w-full animate-rise resize-none border-b border-line bg-transparent pb-4 text-[1.1875rem] leading-[1.65] transition-colors outline-none [animation-delay:90ms] placeholder:text-ink-faint focus:border-ink"
+        className="field-sizing-content min-h-9.5 w-full animate-rise resize-none border-b border-line bg-transparent pb-4 text-[1.375rem] leading-[1.5] transition-colors outline-none [animation-delay:90ms] placeholder:text-ink-faint focus:border-ink"
         style={{ viewTransitionName: 'advisor-reply' }}
       />
       <div className="mt-5 flex animate-rise justify-end [animation-delay:150ms]">

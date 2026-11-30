@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   streamAdvisorTurn: vi.fn(),
   streamAdvisorBtw: vi.fn(),
   startDraft: vi.fn(),
+  glideScroll: vi.fn(),
 }));
 
 vi.mock('../../hooks/useAdvisor.ts', () => ({ useAdvisor: () => mocks.advisor }));
@@ -31,6 +32,7 @@ vi.mock('../LeavePrompt.tsx', () => ({
 }));
 
 vi.mock('../../lib/firebase.ts', () => ({ auth: {}, appCheck: null }));
+vi.mock('../../utils/glideScroll.ts', () => ({ glideScroll: mocks.glideScroll }));
 vi.mock('../../lib/agent.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/agent.ts')>()),
   streamAdvisorTurn: mocks.streamAdvisorTurn,
@@ -228,14 +230,8 @@ describe('AdvisorView', () => {
     expect(numberBeside('Who suggested it?')).toHaveTextContent('1');
   });
 
-  it('slides each new exchange up to the top, jumping to the latest one on open', async () => {
-    const scrolls: { reply: string | undefined; options: unknown }[] = [];
-    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
-      this: Element,
-      options,
-    ) {
-      scrolls.push({ reply: this.querySelector('[data-reply]')?.textContent, options });
-    });
+  it('glides each new exchange up under the header, jumping to the latest one on open', async () => {
+    const jumps = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const when = makeFollowup('f_when', 'What month in 2023?', 'in 2023', { status: 'done' });
     const who = makeFollowup('f_who', 'Who suggested it?', null, { status: 'current' });
     setData({
@@ -250,16 +246,12 @@ describe('AdvisorView', () => {
       { type: 'done', index: 2, message: makeMessage({ answer: 'Thanks.' }) },
     ]);
     render(ui());
-    expect(scrolls).toEqual([
-      { reply: 'March.', options: { block: 'start', behavior: 'instant' } },
-    ]);
+    expect(jumps).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'instant' }));
+    expect(mocks.glideScroll).not.toHaveBeenCalled();
 
     sendReply('Avery did.');
-    await waitFor(() => expect(scrolls).toHaveLength(2));
-    expect(scrolls[1]).toEqual({
-      reply: 'Avery did.',
-      options: { block: 'start', behavior: 'smooth' },
-    });
+    await waitFor(() => expect(mocks.glideScroll).toHaveBeenCalledTimes(1));
+    expect(jumps).toHaveBeenCalledTimes(1);
     await stream.release();
     vi.restoreAllMocks();
   });
@@ -357,7 +349,7 @@ describe('AdvisorView', () => {
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('keeps the reply after a temporary failure and retries it', async () => {
+  it('keeps the reply after a temporary failure to send again', async () => {
     const failing = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'error', code: 'temporary' },
     ]);
@@ -371,7 +363,7 @@ describe('AdvisorView', () => {
     const stream = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'done', index: 0, message: makeMessage() },
     ]);
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await stream.release();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(mocks.streamAdvisorTurn).toHaveBeenLastCalledWith(
@@ -381,13 +373,12 @@ describe('AdvisorView', () => {
     );
   });
 
-  it('asks to rephrase after a refusal, without a retry button', async () => {
+  it('asks to rephrase after a refusal', async () => {
     const refused = controlledStream(mocks.streamAdvisorTurn, [{ type: 'error', code: 'refusal' }]);
     render(ui());
     sendReply('Something odd');
     await refused.release();
     expect(await screen.findByRole('alert')).toHaveTextContent('Try rephrasing your message.');
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(replyBox()).toHaveValue('Something odd');
   });
 

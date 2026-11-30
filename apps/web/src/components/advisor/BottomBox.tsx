@@ -118,32 +118,44 @@ function BottomBox({ content, children }: { content: BottomBoxContent; children?
             <SourceLinks sources={content.message.sources} />
             <p className="animate-rise [animation-delay:60ms]">{ADVISOR_MOVE_ON.text}</p>
           </div>
-          {/* On hover the button lengthens as an arrow slides in from past its right edge. */}
-          <button
-            type="button"
-            onClick={content.onNext}
-            className="group inline-flex shrink-0 animate-rise items-center self-start overflow-hidden rounded-lg bg-ink px-6 py-2.5 text-[0.84375rem] text-white transition hover:opacity-90 [animation-delay:160ms] sm:self-auto"
-          >
-            {ADVISOR_MOVE_ON.button}
+          {/*
+            On hover the button lengthens as an arrow slides in from past its right edge. An
+            invisible copy at the full length holds the space, so the button grows into it (toward
+            the text beside it on wide screens) and the text never reflows.
+          */}
+          <div className="grid shrink-0 animate-rise self-start [animation-delay:160ms] *:[grid-area:1/1] sm:self-auto">
             <span
               aria-hidden="true"
-              className="flex w-0 shrink-0 transition-[width] duration-300 group-hover:w-6 group-focus-visible:w-6 motion-reduce:transition-none"
+              className="invisible flex px-6 py-2.5 text-[0.84375rem] after:w-6 after:content-['']"
             >
-              <svg
-                viewBox="0 0 30 24"
-                fill="none"
-                className="ml-2 h-3 w-4 shrink-0 translate-x-6 transition-transform duration-300 group-hover:translate-x-0 group-focus-visible:translate-x-0 motion-reduce:transition-none"
-              >
-                <path
-                  d="M3 12h24M21 6l6 6-6 6"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              {ADVISOR_MOVE_ON.button}
             </span>
-          </button>
+            <button
+              type="button"
+              onClick={content.onNext}
+              className="group inline-flex items-center justify-self-start overflow-hidden rounded-lg bg-ink px-6 py-2.5 text-[0.84375rem] text-white transition hover:opacity-90 sm:justify-self-end"
+            >
+              {ADVISOR_MOVE_ON.button}
+              <span
+                aria-hidden="true"
+                className="flex w-0 shrink-0 transition-[width] duration-300 group-hover:w-6 group-focus-visible:w-6 motion-reduce:transition-none"
+              >
+                <svg
+                  viewBox="0 0 30 24"
+                  fill="none"
+                  className="ml-2 h-3 w-4 shrink-0 translate-x-6 transition-transform duration-300 group-hover:translate-x-0 group-focus-visible:translate-x-0 motion-reduce:transition-none"
+                >
+                  <path
+                    d="M3 12h24M21 6l6 6-6 6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </button>
+          </div>
         </div>
       )}
       {children}

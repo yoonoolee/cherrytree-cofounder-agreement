@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { flushSync } from 'react-dom';
 
 import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
@@ -27,6 +26,7 @@ import {
   followupText,
   numberHighlights,
 } from '../../utils/advisorScreen.ts';
+import { withViewTransition } from '../../utils/viewTransition.ts';
 
 /** How far apart a reply's highlights start sweeping in (each sweep: `--animate-sweep`). */
 const HIGHLIGHT_GAP_MS = 450;
@@ -35,19 +35,6 @@ const greenKey = (turn: number, { start, end }: { start: number; end: number }) 
   `green:${turn}:${start}:${end}`;
 const redKey = (turn: number, { followupId }: { followupId: string }) =>
   `red:${turn}:${followupId}`;
-
-/**
- * Runs `update` as a view transition where the browser supports it: by default a sent reply slides
- * up into the thread (the first from AskView, a follow-up's from the bottom box); `next-screen`
- * (index.css) slides the screen out to the left.
- */
-function withViewTransition(update: () => void, type?: 'next-screen') {
-  if (typeof document.startViewTransition !== 'function') {
-    update();
-    return;
-  }
-  document.startViewTransition({ update: () => flushSync(update), types: type ? [type] : [] });
-}
 
 /**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
@@ -143,7 +130,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
     const sent = send(screen.id, reply.trim(), state.turnCount);
     void sent.then((ok) => ok && setReply(''));
   };
-  const submitWithTransition = () => withViewTransition(submit);
+  const submitWithTransition = () => withViewTransition(submit, 'reply');
 
   const last = screen.turns.at(-1);
   let box: BottomBoxContent | null = null;
@@ -173,18 +160,14 @@ function AdvisorView({ projectId }: { projectId: string }) {
   }
 
   const errorAlert = error && (
-    <div role="alert" className="mt-4 flex items-center gap-4 text-sm text-danger">
-      <p>{advisorErrorMessage(error.code, error.retryAfterSeconds)}</p>
-      {error.code === 'temporary' && (
-        <button type="button" onClick={submit} className="underline">
-          Retry
-        </button>
-      )}
-    </div>
+    <p role="alert" className="mt-4 text-sm text-danger">
+      {advisorErrorMessage(error.code, error.retryAfterSeconds)}
+    </p>
   );
 
   return (
     <ProjectLayout
+      pinHeader
       nav={
         <div className="flex items-center gap-4">
           {env.devTools && <UseLatestInterview projectId={projectId} />}

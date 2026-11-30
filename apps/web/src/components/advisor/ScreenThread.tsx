@@ -10,6 +10,8 @@ import {
   type AdvisorScreen,
   type NumberedHighlight,
 } from '../../utils/advisorScreen.ts';
+import { glideScroll } from '../../utils/glideScroll.ts';
+import { viewTransitionDone } from '../../utils/viewTransition.ts';
 
 export interface SelectedText {
   quote: string;
@@ -46,12 +48,6 @@ const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] sm:text-[1.625rem]';
 
 /** Every block in the thread (question, answers, follow-ups, replies) is this far apart. */
 const GAP = 'flex flex-col gap-6';
-
-/**
- * Where the latest exchange stops below the top of the screen: one gap, so the exchange before it
- * ends right at the edge and none of it shows.
- */
-const LATEST_TOP = 'scroll-mt-6';
 
 /** What the Advisor said and asked before the reply below it, moved up from the bottom box. */
 function AnsweredQuestion({
@@ -130,18 +126,22 @@ function ScreenThread({
     });
   }
 
-  // Like a chat: each new exchange after the first slides up to the top of the screen, and the
-  // earlier ones stay above it. Opening a screen jumps to its latest exchange.
+  // Like a chat: each new exchange after the first glides up to where the screen's question sits,
+  // under the pinned header, and the earlier ones scroll on under it. Opening a screen jumps to
+  // its latest exchange.
   const latest = exchanges.length > 1 ? (exchanges.at(-1)?.index ?? null) : null;
-  // Room under the latest exchange, so the bottom of the page brings it exactly to the top: the
-  // spacer adds what the page below the thread (its padding and the bottom box) doesn't fill.
+  // The latest exchange stops where the question sits at the top of the page (its scroll margin),
+  // and the spacer under it adds the room the page below the thread (its padding and the bottom
+  // box) doesn't fill, so the bottom of the page brings it exactly there.
   useLayoutEffect(() => {
     const thread = threadRef.current;
     const section = latestRef.current;
     const spacer = spacerRef.current;
+    const question = thread?.firstElementChild;
     const main = thread?.closest('main');
-    if (!thread || !section || !spacer || !main) return;
+    if (!thread || !section || !spacer || !question || !main) return;
     const fit = () => {
+      section.style.scrollMarginTop = `${question.getBoundingClientRect().top + window.scrollY}px`;
       const pageEnd = document.documentElement.scrollHeight - window.scrollY;
       const belowThread =
         pageEnd -
@@ -156,17 +156,22 @@ function ScreenThread({
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   });
-  // A layout effect, so a view transition (AdvisorView) captures the page already scrolled; the
-  // transition then carries the exchange up. Without one the page glides there itself.
+  // One step at a time: the reply's view transition (AdvisorView) first carries the exchange up
+  // from the bottom box to its place under the one before, then the page glides it to the top.
   useLayoutEffect(() => {
-    if (latest === null || latest === shownIndex.current) return;
+    const section = latestRef.current;
+    if (latest === null || latest === shownIndex.current || !section) return;
     const opening = shownIndex.current === null;
     shownIndex.current = latest;
-    const glide =
-      !opening &&
-      typeof document.startViewTransition !== 'function' &&
-      !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-    latestRef.current?.scrollIntoView({ block: 'start', behavior: glide ? 'smooth' : 'instant' });
+    const target = () =>
+      section.getBoundingClientRect().top +
+      window.scrollY -
+      parseFloat(getComputedStyle(section).scrollMarginTop);
+    if (opening) {
+      window.scrollTo({ top: target(), behavior: 'instant' });
+      return;
+    }
+    void viewTransitionDone().then(() => glideScroll(target()));
   }, [latest]);
 
   const onMouseUp = () => {
@@ -214,11 +219,7 @@ function ScreenThread({
           // The reply just sent; the first one on a screen arrives from AskView instead.
           const arriving = isLatest && exchange.index === live?.index;
           return (
-            <section
-              key={exchange.index}
-              ref={isLatest ? latestRef : undefined}
-              className={`${GAP} ${LATEST_TOP}`}
-            >
+            <section key={exchange.index} ref={isLatest ? latestRef : undefined} className={GAP}>
               {exchange.answers && (
                 <AnsweredQuestion
                   message={exchange.answers}

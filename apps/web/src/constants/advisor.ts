@@ -35,7 +35,7 @@ export function advisorErrorMessage(
 ): string {
   switch (code) {
     case 'temporary':
-      return 'Something went wrong. Your message is still here. Try again.';
+      return 'Something went wrong. Your message is still here. Send it again.';
     case 'refusal':
       return "I couldn't respond to that. Try rephrasing your message.";
     case 'stale':
