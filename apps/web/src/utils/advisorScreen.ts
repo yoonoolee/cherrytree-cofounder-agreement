@@ -5,11 +5,12 @@ import type {
   AdvisorTurn,
   ChecklistItem,
   Followup,
+  Highlight,
   Screen,
   TurnHighlight,
 } from '@cherrytree/shared';
 
-import type { Mark } from './highlights.ts';
+import { markSegments, type Mark, type TextSegment } from './highlights.ts';
 
 /** One screen: the Advisor's question, then every reply sent on it, stacked. */
 export interface AdvisorScreen extends Screen {
@@ -177,6 +178,45 @@ export function marksFor(
         sweep: numberedHighlight.sweep,
       })),
   ];
+}
+
+/** A segment of a reply; `stroke` is its place in the pen's order if it is drawn in now. */
+export interface ReplySegment extends TextSegment {
+  stroke: number | null;
+}
+
+/** A reply on a screen, under the follow-up it answers (asked by the turn before it). */
+export interface ThreadReply {
+  index: number;
+  answers: AdvisorMessage | null;
+  segments: ReplySegment[];
+}
+
+/**
+ * The screen's replies, oldest first, then `unsaved` (this tab's reply until it is saved), each cut
+ * into plain and highlighted segments. The highlights turn `sweeping` brings in are pen strokes
+ * still to draw: their segments are numbered in reading order, reply by reply, as a hand would
+ * draw them one at a time (a red highlight can land on an earlier reply).
+ */
+export function threadReplies(
+  screen: AdvisorScreen,
+  unsaved: { index: number; reply: string; greenHighlights: readonly Highlight[] } | null,
+  numbered: readonly NumberedHighlight[],
+  sweeping: number | null,
+): ThreadReply[] {
+  const replies = [...screen.turns, ...(unsaved ? [unsaved] : [])].map((turn, i) => ({
+    ...turn,
+    answers: i > 0 ? (screen.turns[i - 1]?.message ?? null) : null,
+  }));
+  let strokes = 0;
+  return replies.map(({ index, reply, greenHighlights, answers }) => ({
+    index,
+    answers,
+    segments: markSegments(
+      reply,
+      marksFor(index, greenHighlights, numbered, index === sweeping),
+    ).map((segment) => ({ ...segment, stroke: segment.mark?.sweep ? strokes++ : null })),
+  }));
 }
 
 /** The text of a follow-up by id, on any screen. */

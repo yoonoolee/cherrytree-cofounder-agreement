@@ -1,11 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
 import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
 import BottomBox, { type BottomBoxContent } from './BottomBox.tsx';
-import BtwPopup from './BtwPopup.tsx';
 import DevTools from './DevTools.tsx';
-import ScreenThread, { type SelectedText } from './ScreenThread.tsx';
+import ScreenThread from './ScreenThread.tsx';
 import SectionMenu from './SectionMenu.tsx';
 import StartDraftButton from '../draft/StartDraftButton.tsx';
 import LeavePrompt from '../LeavePrompt.tsx';
@@ -14,9 +13,7 @@ import ErrorState from '../status/ErrorState.tsx';
 import ProjectSkeleton from '../status/ProjectSkeleton.tsx';
 import { ADVISOR_COMPLETE, ADVISOR_COPY, advisorErrorMessage } from '../../constants/advisor.ts';
 import { useAdvisor } from '../../hooks/useAdvisor.ts';
-import { useAdvisorBtw } from '../../hooks/useAdvisorBtw.ts';
 import { useAdvisorTurn } from '../../hooks/useAdvisorTurn.ts';
-import { useStaggered } from '../../hooks/useStaggered.ts';
 import { AgentError } from '../../lib/agent.ts';
 import { env } from '../../lib/env.ts';
 import {
@@ -24,50 +21,24 @@ import {
   advisorView,
   followupText,
   numberHighlights,
+  threadReplies,
 } from '../../utils/advisorScreen.ts';
 import { withViewTransition } from '../../utils/viewTransition.ts';
 
 /**
- * How far apart a reply's highlights start drawing in: each once the one before has finished
- * (`--animate-sweep`) and a beat has passed.
- */
-const HIGHLIGHT_GAP_MS = 900;
-
-const greenKey = (turn: number, { start, end }: { start: number; end: number }) =>
-  `green:${turn}:${start}:${end}`;
-const redKey = (turn: number, { followupId }: { followupId: string }) =>
-  `red:${turn}:${followupId}`;
-/** Let through one gap after the last highlight: it has finished drawing. */
-const drawnKey = (turn: number) => `drawn:${turn}`;
-
-/**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
  * user replies, the replies stack on it with the Advisor's highlights, and the bottom box asks the
- * follow-ups, then moves on. Selecting reply text opens the btw popup. Mount it keyed by project.
+ * follow-ups, then moves on. Mount it keyed by project.
  */
 function AdvisorView({ projectId }: { projectId: string }) {
   const advisor = useAdvisor(projectId);
   const { live, error, send, clear } = useAdvisorTurn(projectId);
-  const btws = useAdvisorBtw(projectId);
-  // A turn's highlights often stream in together; they draw one by one, green then red. The
-  // output has every highlight before the answer, so once the answer starts no more are coming.
-  const shownHighlights = useStaggered(
-    live
-      ? [
-          ...live.greenHighlights.map((h) => greenKey(live.index, h)),
-          ...live.redHighlights.map((r) => redKey(live.index, r)),
-          ...(live.answer || live.saved ? [drawnKey(live.index)] : []),
-        ]
-      : [],
-    HIGHLIGHT_GAP_MS,
-  );
+  // The pen on turn `turn`, set once its reply has finished moving into the thread, with how many of
+  // its highlights' strokes it has drawn. The turn runs meanwhile; its highlights and response wait
+  // for the move, so it buys the Advisor time.
+  const [pen, setPen] = useState<{ turn: number; drawn: number } | null>(null);
   const [reply, setReply] = useState('');
   const [movedOn, setMovedOn] = useState<number | null>(null);
-  const [selected, setSelected] = useState<SelectedText | null>(null);
-  const closeBtw = useCallback(() => {
-    btws.close();
-    setSelected(null);
-  }, [btws]);
 
   if (advisor.status === 'loading') return <ProjectSkeleton />;
   if (advisor.status === 'error') {
@@ -111,41 +82,51 @@ function AdvisorView({ projectId }: { projectId: string }) {
   // This tab's turn shows until Firestore has it.
   const liveTurn =
     live && live.screen === screen.id && !turns.some((t) => t.index === live.index) ? live : null;
-  const busy = liveTurn !== null || btws.btw?.status === 'streaming';
-  // This tab's latest turn on this screen, saved or not: its highlights draw in one by one.
+  // This tab's latest turn on this screen, saved or not: the pen draws its highlights in.
   const sweeping = live?.screen === screen.id ? live : null;
-  const sweepingGreen =
-    sweeping?.greenHighlights.filter((h) => shownHighlights.has(greenKey(sweeping.index, h))) ?? [];
-  const sweepingRed =
-    sweeping?.redHighlights.filter((r) => shownHighlights.has(redKey(sweeping.index, r))) ?? [];
+  // The pen starts once every highlight is in, so it can draw them in reading order: the output
+  // has them all before the answer.
+  const drawn =
+    sweeping && pen?.turn === sweeping.index && (sweeping.answer || sweeping.saved)
+      ? pen.drawn
+      : null;
+  // Until then the red ones stay out, so their numbers don't shift the text as they stream in.
+  const sweepingRed = sweeping && drawn !== null ? sweeping.redHighlights : [];
   const waitingRed = new Set(
-    sweeping?.redHighlights
-      .filter((r) => !shownHighlights.has(redKey(sweeping.index, r)))
-      .map((r) => r.followupId),
+    drawn === null ? sweeping?.redHighlights.map((r) => r.followupId) : undefined,
   );
-  // Highlights come first: the response shows once the last one has finished drawing.
-  const highlightsIn = !sweeping || shownHighlights.has(drawnKey(sweeping.index));
   const { highlights, numberOf } = numberHighlights(
     screen.followups.filter((f) => !waitingRed.has(f.id)),
     sweepingRed,
   );
+  const replies = threadReplies(screen, liveTurn, highlights, sweeping?.index ?? null);
+  const strokes = replies.flatMap((r) => r.segments).filter((s) => s.stroke !== null).length;
+  // Highlights come first: the response shows once the last one is drawn.
+  const highlightsIn = !sweeping || (drawn !== null && drawn >= strokes);
 
   const submit = () => {
     const sent = send(screen.id, reply.trim(), state.turnCount);
     void sent.then((ok) => ok && setReply(''));
   };
-  const submitWithTransition = () => withViewTransition(submit, 'reply');
+  const submitWithTransition = () => {
+    const index = state.turnCount;
+    void withViewTransition(submit, 'reply').then(() => setPen({ turn: index, drawn: 0 }));
+  };
 
   const last = screen.turns.at(-1);
   let box: BottomBoxContent | null = null;
   if (liveTurn || !highlightsIn) {
-    box = { kind: 'thinking', answer: highlightsIn ? (liveTurn?.answer ?? '') : '' };
+    box = {
+      kind: 'thinking',
+      answer: highlightsIn ? (liveTurn?.answer ?? '') : '',
+      replyMoving: live !== null && live.index !== pen?.turn,
+    };
   } else if (moving && last) {
     box = {
       kind: 'moving',
       message: moving,
       onNext: () =>
-        withViewTransition(() => {
+        void withViewTransition(() => {
           setMovedOn(last.index);
           setReply('');
           window.scrollTo(0, 0);
@@ -179,6 +160,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
               projectId={projectId}
               onReset={() => {
                 clear();
+                setPen(null);
                 setReply('');
                 setMovedOn(null);
               }}
@@ -192,7 +174,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
       }
       footer={box && <BottomBox content={box}>{errorAlert}</BottomBox>}
     >
-      <LeavePrompt when={busy} message={ADVISOR_COPY.leaveWhileAnswering} />
+      <LeavePrompt when={liveTurn !== null} message={ADVISOR_COPY.leaveWhileAnswering} />
       {screen.turns.length === 0 && !liveTurn ? (
         <>
           <AskView
@@ -207,27 +189,18 @@ function AdvisorView({ projectId }: { projectId: string }) {
         <ScreenThread
           screen={screen}
           state={state}
-          live={liveTurn && { index: liveTurn.index, reply: liveTurn.reply }}
-          sweeping={sweeping && { index: sweeping.index, greenHighlights: sweepingGreen }}
+          replies={replies}
+          sending={liveTurn?.index ?? null}
+          pen={{
+            drawn,
+            onDrawn: (stroke) =>
+              setPen((current) =>
+                current?.drawn === stroke ? { ...current, drawn: stroke + 1 } : current,
+              ),
+          }}
           numbered={highlights}
           numberOf={numberOf}
-          onSelect={(selection) => {
-            btws.open(selection.quote);
-            setSelected(selection);
-          }}
-        >
-          {btws.btw && selected && (
-            <BtwPopup
-              key={btws.btw.quote}
-              btw={btws.btw}
-              top={selected.top}
-              left={selected.left}
-              busy={busy}
-              onAsk={(question) => void btws.ask(question, state.turnCount)}
-              onClose={closeBtw}
-            />
-          )}
-        </ScreenThread>
+        />
       )}
     </ProjectLayout>
   );

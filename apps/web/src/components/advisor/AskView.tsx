@@ -2,6 +2,7 @@ import type { FormEvent } from 'react';
 import { ADVISOR_REPLY_MAX_LENGTH } from '@cherrytree/shared';
 
 import AdvisorText from './AdvisorText.tsx';
+import { REPLY_TEXT } from './typography.ts';
 import { ADVISOR_COPY } from '../../constants/advisor.ts';
 import { submitOnEnter } from '../../utils/submitOnEnter.ts';
 
@@ -26,7 +27,7 @@ function AskView({ question, value, onChange, onSubmit }: AskViewProps) {
       <AdvisorText
         text={question}
         heading="h1"
-        className="mb-9 animate-rise text-[2.125rem] leading-[1.1] sm:text-[3.875rem]"
+        className="mb-9 w-fit animate-rise text-[2.125rem] leading-[1.1] sm:text-[3.875rem]"
         style={{ viewTransitionName: 'advisor-question' }}
       />
       <label htmlFor="advisor-reply" className="sr-only">
@@ -40,7 +41,7 @@ function AskView({ question, value, onChange, onSubmit }: AskViewProps) {
         maxLength={ADVISOR_REPLY_MAX_LENGTH}
         placeholder={ADVISOR_COPY.replyPlaceholder}
         autoFocus
-        className="field-sizing-content min-h-9.5 w-full animate-rise resize-none border-b border-line bg-transparent pb-4 text-[1.375rem] leading-[1.5] transition-colors outline-none [animation-delay:90ms] placeholder:text-ink-faint focus:border-ink"
+        className={`field-sizing-content min-h-9.5 w-full animate-rise resize-none border-b border-line bg-transparent pt-0 pb-4 transition-colors outline-none [animation-delay:90ms] placeholder:text-ink-faint focus:border-ink ${REPLY_TEXT}`}
         style={{ viewTransitionName: 'advisor-reply' }}
       />
       <div className="mt-5 flex animate-rise justify-end [animation-delay:150ms]">

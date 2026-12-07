@@ -4,18 +4,20 @@ import { ADVISOR_REPLY_MAX_LENGTH, type AdvisorMessage } from '@cherrytree/share
 import AdvisorText from './AdvisorText.tsx';
 import { NumberTag } from './MarkedText.tsx';
 import SourceLinks from './SourceLinks.tsx';
+import { ADVISOR_TEXT, REPLY_TEXT } from './typography.ts';
 import Working from '../status/Working.tsx';
 import { ADVISOR_COPY, ADVISOR_MOVE_ON } from '../../constants/advisor.ts';
 import { submitOnEnter } from '../../utils/submitOnEnter.ts';
 
 /**
  * - `thinking`: the Advisor is working: dots until its answer starts, then the answer as it
- *   streams.
+ *   streams. While the sent reply is still moving up out of the box (`replyMoving`), the dots wait
+ *   in place, unseen, so they don't draw under it.
  * - `followup`: the follow-up to answer, under the Advisor's answer, with the reply input.
  * - `moving`: the screen is covered; Next opens the next one.
  */
 export type BottomBoxContent =
-  | { kind: 'thinking'; answer: string }
+  | { kind: 'thinking'; answer: string; replyMoving: boolean }
   | {
       kind: 'followup';
       message: AdvisorMessage;
@@ -50,8 +52,8 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
   };
   return (
     <form onSubmit={submit}>
-      {/* Sent, the answer, question and reply rise into the thread (ScreenThread's `arriving`). */}
-      <div className="mb-4 text-[1.375rem] leading-[1.35]" aria-live="polite">
+      {/* Sent, the answer, question and reply move up into the thread (ScreenThread's `arriving`). */}
+      <div className={`mb-4 ${ADVISOR_TEXT}`} aria-live="polite">
         <Answer
           text={content.message.answer}
           style={{ viewTransitionName: 'advisor-followup-answer' }}
@@ -67,7 +69,7 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
         )}
         <Sources message={content.message} />
       </div>
-      <div className="flex animate-rise items-end gap-4 border-b border-line pb-2.5 transition-colors [animation-delay:120ms] focus-within:border-ink">
+      <div className="relative animate-rise border-b border-line pb-2.5 transition-colors [animation-delay:120ms] focus-within:border-ink">
         <label htmlFor="advisor-followup-reply" className="sr-only">
           Your answer
         </label>
@@ -82,13 +84,14 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
           autoFocus
           autoComplete="off"
           style={{ viewTransitionName: 'advisor-followup-reply' }}
-          className="field-sizing-content max-h-60 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-lg leading-normal outline-none placeholder:text-ink-faint"
+          className={`field-sizing-content block max-h-60 w-full resize-none border-0 bg-transparent p-0 outline-none placeholder:text-ink-faint ${REPLY_TEXT}`}
         />
+        {/* In the reply's gutter, so the reply wraps as it will in the thread. */}
         <button
           type="submit"
           disabled={!canSend}
           aria-label="Send"
-          className="flex size-7.5 shrink-0 items-center justify-center rounded-md bg-ink text-[0.9375rem] text-paper transition-opacity disabled:opacity-25"
+          className="absolute right-0 bottom-2.5 flex size-7.5 items-center justify-center rounded-md bg-ink text-[0.9375rem] text-paper transition-opacity disabled:opacity-25"
         >
           ↑
         </button>
@@ -97,23 +100,29 @@ function FollowupForm(content: Extract<BottomBoxContent, { kind: 'followup' }>) 
   );
 }
 
-/** The panel pinned at the bottom of a screen: what the Advisor says or asks next. */
+/**
+ * The panel pinned at the bottom of a screen: what the Advisor says or asks next. It reaches out of
+ * the page's column by its own padding, so its text lines up with the thread's.
+ */
 function BottomBox({ content, children }: { content: BottomBoxContent; children?: ReactNode }) {
   return (
-    <div className="animate-rise rounded-2xl bg-paper px-5 py-5.5 shadow-[0_12px_40px_rgb(45_42_34/12%)] sm:px-7">
+    <div className="-mx-4 animate-rise rounded-2xl bg-paper px-4 py-5.5 shadow-[0_12px_40px_rgb(45_42_34/12%)] sm:-mx-7 sm:px-7">
       {content.kind === 'thinking' && (
-        <div className="text-[1.375rem] leading-[1.35]" aria-live="polite" aria-busy>
+        <div className={ADVISOR_TEXT} aria-live="polite" aria-busy>
           {content.answer ? (
             <AdvisorText text={content.answer} className="animate-fade" />
           ) : (
-            <Working label={ADVISOR_COPY.thinking} />
+            <Working
+              label={ADVISOR_COPY.thinking}
+              className={content.replyMoving ? 'invisible' : ''}
+            />
           )}
         </div>
       )}
       {content.kind === 'followup' && <FollowupForm {...content} />}
       {content.kind === 'moving' && (
         <div className="flex flex-col gap-4 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
-          <div className="min-w-0 text-[1.375rem] leading-[1.3]" aria-live="polite">
+          <div className={`min-w-0 ${ADVISOR_TEXT}`} aria-live="polite">
             <Answer text={content.message.answer} />
             <SourceLinks sources={content.message.sources} />
             <p className="animate-rise [animation-delay:60ms]">{ADVISOR_MOVE_ON.text}</p>

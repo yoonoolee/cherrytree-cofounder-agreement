@@ -44,6 +44,7 @@ npm run test:agent         # agent service: all tests, Firestore ones under the 
 npm run generate:agent-types   # after changing a schema in packages/shared that the agent service uses
 npm run knip               # unused files / exports / dependencies (functions excluded)
 npm run lint:fix / format  # ESLint --fix / Prettier --write
+npm run frames             # saves screencast frames posted from the Playwright MCP (Checking animations)
 npm --prefix apps/functions run build   # esbuild bundle → apps/functions/lib/index.cjs
 
 npm run deploy:dev         # build:dev + firebase use dev + firebase deploy (functions, hosting, rules, indexes)
@@ -118,6 +119,42 @@ rateLimits/{clerkUserId}      RateLimit — windowStart, count: agent runs per u
 - Tests sit beside the code as `*.test.ts(x)`; functions tests mock the Admin SDK (`apps/functions/test/helpers/`), rules tests use `@firebase/rules-unit-testing`. Bugs found while touching code get a fix commit with a test guarding the corrected behavior.
 - Dedupe into `packages/shared` or a helper rather than patching per file.
 - Exact-pinned dependencies in `apps/web` and `packages/shared`; bump deliberately, one per commit. `zod` is pinned to the same version in `packages/shared` and `apps/functions` (the functions bundle loads it at runtime).
+
+## Checking animations
+
+Check ordinary UI in the running app with Claude in Chrome. For timing, order and transition bugs (strokes overlapping, things moving together that should move one by one, a flash, a one-frame jump), use the **Playwright MCP**: Claude in Chrome can't slow time or record frames, and its screenshots come out grey during a view transition. Verify with evidence, not one screenshot:
+
+1. **Timing log:** every animation's real start and end. It proves order and overlap. Reload first, because listeners stay on the page between calls.
+2. **Real-speed frames:** a CDP screencast POSTed to `npm run frames` (run it in the background; code run by the MCP can't write files). Frames land in `.playwright-mcp/frames/<run>/` (git-ignored). Look at them as a contact sheet, then crop single frames for detail.
+3. **Slow motion,** for anything too fast to read: `Animation.enable` and `Animation.setPlaybackRate` (`{ playbackRate: 0.1 }`) on the same CDP session, then `page.screenshot({ path: '.playwright-mcp/slow/01.png' })` in a loop.
+
+```js
+async (page) => {
+  await page.evaluate(() => {
+    window.__anim = [];
+    for (const type of ['animationstart', 'animationend']) {
+      document.addEventListener(type, (e) => window.__anim.push([type, Math.round(e.timeStamp), e.animationName, e.target.textContent?.slice(0, 30)]), true);
+    }
+  });
+  const cdp = await page.context().newCDPSession(page);
+  let n = 0;
+  cdp.on('Page.screencastFrame', (f) => {
+    void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId });
+    void fetch(`http://127.0.0.1:8765/run1/f${String(n++).padStart(3, '0')}.jpg`, { method: 'POST', body: Buffer.from(f.data, 'base64') });
+  });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70 });
+  // Drive the UI here, then wait for the end state (e.g. a status element detaching).
+  await cdp.send('Page.stopScreencast');
+  return page.evaluate(() => window.__anim);
+}
+```
+
+```bash
+ffmpeg -loglevel error -start_number 200 -i .playwright-mcp/frames/run1/f%03d.jpg -vf "select=not(mod(n\,5)),scale=560:-1,tile=4x3" -frames:v 1 -update 1 .playwright-mcp/frames/run1-sheet.jpg
+```
+
+- The MCP browser has its own profile: Avery signs in there once, and its App Check debug token (printed in the console) is registered under the **dev** project, as for any new browser.
+- Accept a confirm dialog (e.g. the dev Reset button) with `browser_handle_dialog` in its own call; a script waiting on the page stops at it.
 
 ## Code Standards (Apply to Every Task)
 
