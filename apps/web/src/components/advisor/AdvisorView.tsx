@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { AdvisorMessage } from '@cherrytree/shared';
 
 import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
@@ -85,9 +86,11 @@ function AdvisorView({ projectId }: { projectId: string }) {
   // This tab's latest turn on this screen, saved or not: the pen draws its highlights in.
   const sweeping = live?.screen === screen.id ? live : null;
   // The pen starts once every highlight is in, so it can draw them in reading order: the output
-  // has them all before the answer.
+  // has them all before the message.
   const drawn =
-    sweeping && pen?.turn === sweeping.index && (sweeping.answer || sweeping.saved)
+    sweeping &&
+    pen?.turn === sweeping.index &&
+    (sweeping.answer || sweeping.message || sweeping.saved)
       ? pen.drawn
       : null;
   // Until then the red ones stay out, so their numbers don't shift the text as they stream in.
@@ -101,26 +104,52 @@ function AdvisorView({ projectId }: { projectId: string }) {
   );
   const replies = threadReplies(screen, liveTurn, highlights, sweeping?.index ?? null);
   const strokes = replies.flatMap((r) => r.segments).filter((s) => s.stroke !== null).length;
-  // Highlights come first: the response shows once the last one is drawn.
+  // Highlights come first: the response streams in once the last one is drawn.
   const highlightsIn = !sweeping || (drawn !== null && drawn >= strokes);
+  // The follow-up this tab's turn asks, shown once written; it can be answered once saved.
+  const liveMessage = liveTurn?.message;
+  const liveFollowup =
+    liveMessage?.type === 'followup' && liveMessage.followupId && liveTurn?.followupText
+      ? { message: liveMessage, id: liveMessage.followupId, question: liveTurn.followupText }
+      : null;
 
+  // The input clears as the reply is sent, and gets it back if the turn fails.
   const submit = () => {
-    const sent = send(screen.id, reply.trim(), state.turnCount);
-    void sent.then((ok) => ok && setReply(''));
+    const text = reply.trim();
+    setReply('');
+    void send(screen.id, text, state.turnCount).then((ok) => !ok && setReply(text));
   };
   const submitWithTransition = () => {
     const index = state.turnCount;
     void withViewTransition(submit, 'reply').then(() => setPen({ turn: index, drawn: 0 }));
   };
 
+  const followupBox = (
+    message: AdvisorMessage,
+    followupId: string,
+    question: string | null,
+    canSend: boolean,
+  ): BottomBoxContent => ({
+    kind: 'followup',
+    message,
+    question,
+    number: numberOf(followupId),
+    value: reply,
+    onChange: setReply,
+    onSubmit: submitWithTransition,
+    canSend,
+  });
+
   const last = screen.turns.at(-1);
   let box: BottomBoxContent | null = null;
-  if (liveTurn || !highlightsIn) {
+  if (!highlightsIn || (liveTurn && !liveFollowup)) {
     box = {
       kind: 'thinking',
       answer: highlightsIn ? (liveTurn?.answer ?? '') : '',
       replyMoving: live !== null && live.index !== pen?.turn,
     };
+  } else if (liveFollowup) {
+    box = followupBox(liveFollowup.message, liveFollowup.id, liveFollowup.question, false);
   } else if (moving && last) {
     box = {
       kind: 'moving',
@@ -133,15 +162,8 @@ function AdvisorView({ projectId }: { projectId: string }) {
         }, 'next-screen'),
     };
   } else if (last?.message.followupId) {
-    box = {
-      kind: 'followup',
-      message: last.message,
-      question: followupText(state, last.message.followupId),
-      number: numberOf(last.message.followupId),
-      value: reply,
-      onChange: setReply,
-      onSubmit: submitWithTransition,
-    };
+    const { followupId } = last.message;
+    box = followupBox(last.message, followupId, followupText(state, followupId), true);
   }
 
   const errorAlert = error && (
@@ -172,7 +194,13 @@ function AdvisorView({ projectId }: { projectId: string }) {
           />
         </div>
       }
-      footer={box && <BottomBox content={box}>{errorAlert}</BottomBox>}
+      footer={
+        box && (
+          <BottomBox content={box} streamTurn={sweeping?.index ?? null}>
+            {errorAlert}
+          </BottomBox>
+        )
+      }
     >
       <LeavePrompt when={liveTurn !== null} message={ADVISOR_COPY.leaveWhileAnswering} />
       {screen.turns.length === 0 && !liveTurn ? (

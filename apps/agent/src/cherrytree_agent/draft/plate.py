@@ -12,6 +12,7 @@ import httpx
 from google.auth.credentials import Credentials
 from google.auth.transport.requests import Request
 from google.oauth2 import id_token
+from langfuse import observe
 from pydantic import BaseModel
 
 from cherrytree_agent.contracts.models import (
@@ -44,9 +45,11 @@ def _id_token(audience: str) -> str:
 class DraftDocument:
     """The function's two operations. Tests replace it (`main.get_draft_document`)."""
 
+    @observe(name="plate_from_markdown", capture_input=False, capture_output=False)
     async def from_markdown(self, markdown: str) -> list[DraftBlock]:
         return await self._call(DraftFromMarkdownRequest(op="from_markdown", markdown=markdown))
 
+    @observe(name="plate_apply_review", capture_input=False, capture_output=False)
     async def apply_review(
         self, content: list[DraftBlock], fixes: list[DraftFix], threads: list[DraftThreadAnchor]
     ) -> list[DraftBlock]:

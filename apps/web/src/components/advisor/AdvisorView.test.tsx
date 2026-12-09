@@ -56,6 +56,8 @@ function controlledStream(mock: typeof mocks.streamAdvisorTurn, events: AdvisorS
   };
 }
 
+const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const ui = () => (
   <MemoryRouter>
     <AdvisorView projectId="org_1" />
@@ -139,7 +141,7 @@ describe('AdvisorView', () => {
     expect(screen.getByText('1 section remaining')).toBeInTheDocument();
   });
 
-  it('streams a reply in place: highlights drawn one at a time, the answer, then the follow-up', async () => {
+  it('streams a reply in place: highlights drawn one at a time, then the answer and follow-up', async () => {
     const stream = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'green_highlight', highlight: { text: 'Oakland', start: 28, end: 35 } },
       {
@@ -148,6 +150,11 @@ describe('AdvisorView', () => {
         highlight: { turn: 0, text: 'in 2023', start: 36, end: 43 },
       },
       { type: 'answer_delta', text: 'Nice.' },
+      {
+        type: 'message',
+        message: makeMessage({ answer: 'Nice.' }),
+        followupText: 'What month in 2023?',
+      },
       { type: 'done', index: 0, message: makeMessage({ answer: 'Nice.' }) },
     ]);
     const { rerender } = render(ui());
@@ -162,16 +169,19 @@ describe('AdvisorView', () => {
     finishStroke('Oakland');
     expect(isDrawing('Oakland')).toBe(false);
     expect(isDrawing('in 2023')).toBe(true);
-    // The answer waits until the last stroke is drawn, and the number shows once its stroke is.
+    // The response waits until the last stroke is drawn, and the number shows once its stroke is.
     expect(screen.queryByText('Nice.')).toBeNull();
     finishStroke('in 2023');
     expect(tagOf('in 2023')).toHaveTextContent('1');
     expect(tagOf('in 2023')).not.toHaveClass('invisible');
-    expect(screen.getByText('Nice.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    // Then it streams in: the answer, then the follow-up, which can be answered once saved.
+    expect(await screen.findByText('Nice.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What month in 2023?' })).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'March.' } });
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(mocks.streamAdvisorTurn).toHaveBeenCalledWith(
       'org_1',
-      { reply: REPLY, expectedTurnIndex: 0 },
+      { reply: REPLY, expectedTurnIndex: 0, timeZone: TIME_ZONE },
       expect.any(AbortSignal),
     );
 
@@ -182,10 +192,11 @@ describe('AdvisorView', () => {
     expect(screen.getByRole('heading', { name: 'What month in 2023?' })).toBeInTheDocument();
     expect(numberBeside('What month in 2023?')).toHaveTextContent('1');
     expect(screen.getAllByText('Nice.')).toHaveLength(1);
-    expect(replyBox()).toHaveValue('');
+    expect(replyBox()).toHaveValue('March.');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
-  it('draws every highlight before the answer, also when the turn is saved first', async () => {
+  it('draws every highlight before the response, also when the turn is saved first', async () => {
     const stream = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'green_highlight', highlight: { text: 'Oakland', start: 28, end: 35 } },
       {
@@ -208,7 +219,7 @@ describe('AdvisorView', () => {
     expect(screen.getByRole('status')).toBeInTheDocument();
     finishStroke('Oakland');
     finishStroke('in 2023');
-    expect(screen.getByText('What month in 2023?')).toBeInTheDocument();
+    expect(await screen.findByText('What month in 2023?')).toBeInTheDocument();
   });
 
   it("draws a new reply's highlights in reading order, across the replies on the screen", async () => {
@@ -235,7 +246,7 @@ describe('AdvisorView', () => {
     finishStroke('climbing gym');
     expect(isDrawing('March')).toBe(true);
     finishStroke('March');
-    expect(screen.getByText('Thanks.')).toBeInTheDocument();
+    expect(await screen.findByText('Thanks.')).toBeInTheDocument();
     await stream.release();
   });
 
@@ -469,7 +480,7 @@ describe('AdvisorView', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(mocks.streamAdvisorTurn).toHaveBeenLastCalledWith(
       'org_1',
-      { reply: 'We met in college.', expectedTurnIndex: 0 },
+      { reply: 'We met in college.', expectedTurnIndex: 0, timeZone: TIME_ZONE },
       expect.any(AbortSignal),
     );
   });

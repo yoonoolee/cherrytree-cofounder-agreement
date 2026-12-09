@@ -1,6 +1,5 @@
 import type {
   AdvisorMessage,
-  AdvisorReplyTurn,
   AdvisorState,
   AdvisorTurn,
   ChecklistItem,
@@ -16,7 +15,7 @@ import { markSegments, type Mark, type TextSegment } from './highlights.ts';
 export interface AdvisorScreen extends Screen {
   sectionName: string;
   /** Oldest first. */
-  turns: AdvisorReplyTurn[];
+  turns: AdvisorTurn[];
 }
 
 /**
@@ -29,13 +28,11 @@ export type AdvisorView =
   | { kind: 'screen'; screen: AdvisorScreen; moving: AdvisorMessage | null }
   | { kind: 'complete'; answer: string | null };
 
-const isReply = (turn: AdvisorTurn): turn is AdvisorReplyTurn => turn.kind === 'turn';
-
 const MOVES: readonly AdvisorMessage['type'][] = ['next_question', 'next_section'];
 
 function screenFor(
   state: AdvisorState,
-  turns: AdvisorReplyTurn[],
+  turns: readonly AdvisorTurn[],
   screenId: string,
 ): AdvisorScreen | null {
   const screen = state.screens.find((s) => s.id === screenId);
@@ -57,10 +54,9 @@ export function advisorView(
   turns: readonly AdvisorTurn[],
   movedOn: number | null,
 ): AdvisorView | null {
-  const replies = turns.filter(isReply);
-  const last = replies.at(-1);
+  const last = turns.at(-1);
   if (last && MOVES.includes(last.message.type) && movedOn !== last.index) {
-    const screen = screenFor(state, replies, last.screen);
+    const screen = screenFor(state, turns, last.screen);
     return screen && { kind: 'screen', screen, moving: last.message };
   }
   const current = state.screens.at(-1);
@@ -68,7 +64,7 @@ export function advisorView(
     const answer = last?.message.type === 'interview_complete' ? last.message.answer : null;
     return { kind: 'complete', answer };
   }
-  const screen = screenFor(state, replies, current.id);
+  const screen = screenFor(state, turns, current.id);
   return screen && { kind: 'screen', screen, moving: null };
 }
 

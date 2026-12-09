@@ -9,7 +9,6 @@ import {
 } from './advisorScreen.ts';
 import {
   makeAdvisorState,
-  makeBtwTurn,
   makeFollowup,
   makeMessage,
   makeTurn,
@@ -19,8 +18,8 @@ import {
 } from '../test/fixtures/advisor.ts';
 
 describe('advisorView', () => {
-  it('shows the last screen with only its replies, not btws', () => {
-    const view = advisorView(makeAdvisorState(), [makeTurn(0), makeBtwTurn(1)], null);
+  it('shows the last screen with its replies', () => {
+    const view = advisorView(makeAdvisorState(), [makeTurn(0)], null);
     expect(view?.kind).toBe('screen');
     if (view?.kind !== 'screen') return;
     expect(view.screen.id).toBe('screen_1');

@@ -1,4 +1,3 @@
-import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,7 +8,6 @@ from cherrytree_agent.advisor.turn import apply_output
 from cherrytree_agent.advisor.working_state import (
     AdvisorWorkingState,
     MessageError,
-    RunKind,
     render_checklist,
     render_screen,
 )
@@ -20,9 +18,10 @@ from cherrytree_agent.contracts.models import (
     ChecklistSection,
     ChecklistUpdate,
     Highlight,
+    NewFollowup,
     Screen,
 )
-from tests.helpers import advisor_json, followup_update, item_update, status_update
+from tests.helpers import advisor_json, item_update, new_followup, status_update
 
 REPLY = "we met at a park in middle school. we talked about starting something for years"
 
@@ -47,16 +46,18 @@ def two_sections() -> AdvisorState:
     )
 
 
-def working_state(
-    kind: RunKind = "turn", replies: dict[int, str] | None = None
-) -> AdvisorWorkingState:
+def working_state(replies: dict[int, str] | None = None) -> AdvisorWorkingState:
     return AdvisorWorkingState.start(
-        two_sections(), kind=kind, index=2, replies={2: REPLY} if replies is None else replies
+        two_sections(), index=2, replies={2: REPLY} if replies is None else replies
     )
 
 
 def updates(*items: dict[str, Any]) -> list[ChecklistUpdate]:
     return [ChecklistUpdate.model_validate(item) for item in items]
+
+
+def followups(*items: dict[str, Any]) -> list[NewFollowup]:
+    return [NewFollowup.model_validate(item) for item in items]
 
 
 def statuses(state: AdvisorWorkingState) -> dict[str, str]:
@@ -113,24 +114,18 @@ def test_green_highlights_store_positions_once_and_leave_out_quotes_that_do_not_
     assert state.green_highlights == [Highlight(text="we met", start=0, end=6)]
 
 
-def test_green_highlights_are_left_out_in_a_btw() -> None:
-    state = working_state(kind="btw", replies={})
-    state.add_green_highlights(["we met"])
-    assert state.green_highlights == []
-
-
 # ---------------------------------------------------------------------------
-# Checklist updates
+# Follow-ups and checklist updates
 # ---------------------------------------------------------------------------
 
 
 def test_adds_follow_ups_on_one_highlight_and_finds_it_in_any_reply_on_screen() -> None:
     state = working_state(replies={0: "It was my idea.", 2: REPLY})
-    state.apply_updates(
-        updates(
-            followup_update("f_idea", "talked about starting something"),
-            followup_update("f_when", "talked about starting something"),
-            followup_update("f_mine", "my idea"),
+    state.apply_followups(
+        followups(
+            new_followup("f_idea", "talked about starting something"),
+            new_followup("f_when", "talked about starting something"),
+            new_followup("f_mine", "my idea"),
         ),
     )
     idea, when, mine = state.screen.followups
@@ -148,10 +143,10 @@ def test_adds_follow_ups_on_one_highlight_and_finds_it_in_any_reply_on_screen() 
 
 def test_adds_a_follow_up_on_what_the_replies_dont_cover_without_a_highlight() -> None:
     state = working_state()
-    state.apply_updates(
-        updates(
-            followup_update("f_park", "a park", "Which park?"),
-            followup_update("f_address", None, "What mailing address should go on notices?"),
+    state.apply_followups(
+        followups(
+            new_followup("f_park", "a park", "Which park?"),
+            new_followup("f_address", None, "What mailing address should go on notices?"),
         ),
     )
     assert state.screen.followups[1].highlight is None
@@ -178,36 +173,47 @@ def test_adds_items_and_marks_them_with_answers() -> None:
 
 def test_a_follow_up_status_takes_no_answer() -> None:
     state = working_state()
-    with pytest.raises(MessageError, match="Update 2 \\(f_a\\): Answers and revisit"):
-        state.apply_updates(
-            updates(followup_update("f_a", "middle school"), status_update("f_a", "done", "x"))
-        )
+    state.apply_followups(followups(new_followup("f_a", "middle school")))
+    with pytest.raises(MessageError, match="Update 1 \\(f_a\\): Answers and revisit"):
+        state.apply_updates(updates(status_update("f_a", "done", "x")))
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        new_followup("f_x", "not in any reply"),
+        new_followup("f_x", "we"),
+        new_followup("c_2", "middle school"),
+        new_followup("Bad Id", "middle school"),
+        new_followup("f_x", None, ""),
+    ],
+    ids=["quote not found", "quote twice", "id in use", "invalid id", "no text"],
+)
+def test_an_invalid_follow_up_applies_none_of_the_output(followup: dict[str, Any]) -> None:
+    state = working_state()
+    before = state.snapshot()
+    output = advisor_json(
+        question="Who is CEO?",
+        followups=[new_followup("f_ok", "middle school"), followup],
+        updates=[status_update("c_1", "done", "Acme")],
+    )
+    with pytest.raises(MessageError, match="Follow-up 2"):
+        apply_output(state, output)
+    assert (state.sections, state.screens) == (before.sections, before.screens)
 
 
 @pytest.mark.parametrize(
     "change",
-    [
-        followup_update("f_x", "not in any reply"),
-        followup_update("f_x", "we"),
-        followup_update("c_2", "middle school"),
-        followup_update("Bad Id", "middle school"),
-        item_update("x_1", "nope", "Something"),
-        status_update("nope", "done"),
-    ],
-    ids=[
-        "quote not found",
-        "quote twice",
-        "id in use",
-        "invalid id",
-        "unknown section",
-        "unknown id",
-    ],
+    [item_update("x_1", "nope", "Something"), status_update("nope", "done")],
+    ids=["unknown section", "unknown id"],
 )
 def test_an_invalid_update_applies_none_of_the_output(change: dict[str, Any]) -> None:
     state = working_state()
     before = state.snapshot()
     output = advisor_json(
-        question="Who is CEO?", updates=[followup_update("f_ok", "middle school"), change]
+        question="Who is CEO?",
+        followups=[new_followup("f_ok", "middle school")],
+        updates=[status_update("c_1", "done", "Acme"), change],
     )
     with pytest.raises(MessageError, match="Update 2"):
         apply_output(state, output)
@@ -225,33 +231,22 @@ def test_a_message_that_does_not_fit_applies_none_of_the_updates() -> None:
     assert (state.sections, state.green_highlights) == (before.sections, [])
 
 
-def test_updates_apply_before_the_message_that_asks_them() -> None:
+def test_follow_ups_and_updates_apply_before_the_message_that_asks_them() -> None:
     state = working_state()
     saved = apply_output(
         state,
         advisor_json(
             "f_park",
-            updates=[followup_update("f_park", "a park", "Which park?")],
+            followups=[new_followup("f_park", "a park", "Which park?")],
+            updates=[status_update("c_1", "done", "Acme")],
             green=["middle school", "not in the reply"],
         ),
     )
     assert saved.message.model_dump(by_alias=True)["followupId"] == "f_park"
-    assert [update.id for update in saved.updates] == ["f_park"]
+    assert [followup.id for followup in saved.followups] == ["f_park"]
+    assert statuses(state)["c_1"] == "done"
     assert state.screen.followups[0].status == "current"
     assert state.green_highlights == [Highlight(text="middle school", start=20, end=33)]
-
-
-def test_the_checklist_is_refused_in_a_btw() -> None:
-    state = working_state(kind="btw", replies={})
-    output = json.dumps(
-        {
-            "greenHighlights": [],
-            "updates": [status_update("c_1", "done")],
-            "message": {"type": "answer", "text": "Yes.", "sources": []},
-        }
-    )
-    with pytest.raises(MessageError, match="btw"):
-        apply_output(state, output)
 
 
 def test_the_checklist_shows_every_item_with_its_answer() -> None:

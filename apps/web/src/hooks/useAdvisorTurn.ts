@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Highlight } from '@cherrytree/shared';
+import type { AdvisorMessage, Highlight } from '@cherrytree/shared';
 
 import { AgentError, streamAdvisorTurn } from '../lib/agent.ts';
 import type { LiveRedHighlight } from '../utils/advisorScreen.ts';
 
 /**
  * The turn this tab is sending, shown on its screen until the saved turn arrives through
- * Firestore: the reply, then its highlights and the answer as they stream. `saved` once the
- * service has saved it.
+ * Firestore: the reply, then its highlights, the answer as it streams, and the whole message once
+ * written (with the text of the follow-up it asks). `saved` once the service has saved it.
  */
 interface LiveTurn {
   index: number;
@@ -16,6 +16,8 @@ interface LiveTurn {
   greenHighlights: Highlight[];
   redHighlights: LiveRedHighlight[];
   answer: string;
+  message: AdvisorMessage | null;
+  followupText: string | null;
   saved: boolean;
 }
 
@@ -48,13 +50,16 @@ export function useAdvisorTurn(projectId: string): AdvisorTurnControls {
       greenHighlights: [],
       redHighlights: [],
       answer: '',
+      message: null,
+      followupText: null,
       saved: false,
     });
     const update = (change: (turn: LiveTurn) => Partial<LiveTurn>) =>
       setLive((turn) => turn && { ...turn, ...change(turn) });
 
     try {
-      const request = { reply, expectedTurnIndex };
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const request = { reply, expectedTurnIndex, timeZone };
       for await (const event of streamAdvisorTurn(projectId, request, controller.signal)) {
         switch (event.type) {
           case 'green_highlight':
@@ -68,11 +73,20 @@ export function useAdvisorTurn(projectId: string): AdvisorTurnControls {
               ],
             }));
             break;
-          case 'withdraw_highlights':
-            update(() => ({ greenHighlights: [], redHighlights: [] }));
-            break;
           case 'answer_delta':
             update((turn) => ({ answer: turn.answer + event.text }));
+            break;
+          case 'message':
+            update(() => ({ message: event.message, followupText: event.followupText }));
+            break;
+          case 'withdraw':
+            update(() => ({
+              greenHighlights: [],
+              redHighlights: [],
+              answer: '',
+              message: null,
+              followupText: null,
+            }));
             break;
           case 'done':
             update(() => ({ saved: true }));

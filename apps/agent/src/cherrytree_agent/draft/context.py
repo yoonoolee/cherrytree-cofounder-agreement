@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from google.cloud.firestore import AsyncClient
+from langfuse import observe
 
 from cherrytree_agent.advisor.transcript import read_transcript
 
@@ -36,5 +37,6 @@ class DraftContext:
         ]
 
 
+@observe(name="load_context", capture_input=False, capture_output=False)
 async def load_draft_context(db: AsyncClient, project_id: str) -> DraftContext:
     return DraftContext(transcript=await read_transcript(db, project_id))

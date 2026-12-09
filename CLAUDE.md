@@ -95,8 +95,8 @@ Zod schemas in `packages/shared/src/domain/` are the source of truth; TypeScript
 projects/{clerkOrgId}         Project — name, members{uid → {role}}, currentPlan, payments{checkoutSessionId → Payment},
                               draftStatus, draftStartedAt, createdAt, lastUpdated, lastOpened
   advisor/state               AdvisorState — checklist by section, screens (one topic each: the Advisor's question and its follow-ups), complete, turnCount
-  turns/{index}               AdvisorTurn — kind (turn: reply, greenHighlights, message | btw: quote, question, answer), uid, screen, traceId
-  transcript/{index}          TranscriptEntry — the turn's or btw's raw Messages API content, server-only
+  turns/{index}               AdvisorTurn — reply, greenHighlights, message, uid, screen, traceId
+  transcript/{index}          TranscriptEntry — the turn's raw Messages API content, server-only
   draft/current               Draft — Plate value, templateVersion, version (the editor saves it through the agent service)
   threads/{commentId}         Thread — status (open/resolved/deleted), createdBy, quote, messages[] (agent ones with a suggestion)   (deleted: hidden)
   edits/{id}                  AgentEdit — quote, instruction, replacement, message, title, status (applied/undone)

@@ -20,7 +20,7 @@ class ReadProjectInput(BaseModel):
 
 READ_PROJECT_DESCRIPTION = """\
 Read the current project's data: the interview checklist, the interview transcript (every reply \
-and btw with the Advisor's response, then the checklist), or the draft (one line per paragraph, \
+with the Advisor's response, then the checklist), or the draft (one line per paragraph, \
 with its id). During the interview, the checklist includes this turn's changes."""
 
 

@@ -62,6 +62,7 @@ async def _transition(
     return await transition(db.transaction())
 
 
+@observe(name="drafting", capture_input=False, capture_output=False)
 async def _write_first_draft(
     db: AsyncClient, project_id: str, context: DraftContext, call: CallModel
 ) -> str:
@@ -84,9 +85,11 @@ async def _write_first_draft(
     markdown = run.text.strip()
     if not markdown:
         raise ValueError("The Drafting Agent returned no draft")
+    get_client().update_current_span(output={"markdown_chars": len(markdown)})
     return markdown
 
 
+@observe(name="save", capture_input=False, capture_output=False)
 async def _save(
     db: AsyncClient, project_id: str, content: list[DraftBlock], threads: list[NewThread]
 ) -> bool:

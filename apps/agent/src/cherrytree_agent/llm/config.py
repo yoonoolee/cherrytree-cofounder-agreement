@@ -12,6 +12,20 @@ PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
 
 @dataclass(frozen=True)
+class ToolResultClearing:
+    """Server-side clearing of old tool results (search output, fetched pages, our own tools'
+    results) for agents whose conversation keeps growing. The API clears its copy per request;
+    the saved history stays complete, which keeps preserved thinking valid."""
+
+    trigger_tokens: int
+    """Clearing starts once a request's input passes this."""
+    keep_tool_uses: int
+    """The most recent tool calls whose results stay, enough for a whole run's tool loop."""
+    clear_at_least_tokens: int
+    """Clear nothing unless this much goes: each clearing rewrites the cache after that point."""
+
+
+@dataclass(frozen=True)
 class ModelSettings:
     model: str
     effort: Effort
@@ -32,6 +46,7 @@ class ModelSettings:
     """Server-side compaction summarizes the conversation once a request's input passes this: 35%
     of the 1M context window. Later requests still send the full history; the API drops what
     comes before the summary."""
+    tool_result_clearing: ToolResultClearing | None = None
 
 
 @dataclass(frozen=True)
