@@ -23,16 +23,14 @@ from cherrytree_agent.advisor.session import (
     start_session,
 )
 from cherrytree_agent.advisor.turn import (
-    BtwInput,
     RunRequest,
     StaleTurnError,
-    TurnInput,
     advisor_run_events,
+    local_date,
     open_run,
 )
 from cherrytree_agent.auth import Caller, require_project_admin
 from cherrytree_agent.contracts.models import (
-    AdvisorBtwRequest,
     AdvisorSessionResponse,
     AdvisorStreamEvent,
     AdvisorTurnRequest,
@@ -119,18 +117,6 @@ async def _count_run(db: AsyncClient, caller: Caller) -> None:
         ) from error
 
 
-async def _open(
-    db: AsyncClient, caller: Caller, run_input: TurnInput | BtwInput, index: int
-) -> RunRequest:
-    """Checked before the stream opens, so a stale or rate-limited send is a plain 409 or 429."""
-    try:
-        run = await open_run(db, caller, run_input, index)
-    except StaleTurnError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, "A newer turn was saved") from error
-    await _count_run(db, caller)
-    return run
-
-
 def require_dev_tools() -> None:
     """Test shortcuts exist only where `DEV_TOOLS` is on (local and dev)."""
     if not get_settings().dev_tools:
@@ -146,17 +132,18 @@ async def opened_turn(
     caller: Annotated[Caller, Depends(require_project_admin)],
     db: Annotated[AsyncClient, Depends(get_db)],
 ) -> RunRequest:
-    return await _open(db, caller, TurnInput(request.reply), request.expected_turn_index)
-
-
-async def opened_btw(
-    request: AdvisorBtwRequest,
-    caller: Annotated[Caller, Depends(require_project_admin)],
-    db: Annotated[AsyncClient, Depends(get_db)],
-) -> RunRequest:
-    return await _open(
-        db, caller, BtwInput(request.quote, request.question), request.expected_turn_index
-    )
+    """Checked before the stream opens, so a stale or rate-limited send is a plain 409 or 429, and
+    an unknown time zone a 422."""
+    try:
+        today = local_date(request.time_zone)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    try:
+        run = await open_run(db, caller, request.reply, request.expected_turn_index, today)
+    except StaleTurnError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A newer turn was saved") from error
+    await _count_run(db, caller)
+    return run
 
 
 def create_app() -> FastAPI:
@@ -184,15 +171,6 @@ def create_app() -> FastAPI:
     @app.post("/v1/projects/{project_id}/advisor/turns", response_class=EventSourceResponse)
     async def advisor_turn(
         run: Annotated[RunRequest, Depends(opened_turn)],
-        db: Annotated[AsyncClient, Depends(get_db)],
-        call: Annotated[CallModel, Depends(get_call_model)],
-    ) -> AsyncIterator[AdvisorStreamEvent]:
-        async for event in _flushed(advisor_run_events(db, run, call)):
-            yield event
-
-    @app.post("/v1/projects/{project_id}/advisor/btw", response_class=EventSourceResponse)
-    async def advisor_btw(
-        run: Annotated[RunRequest, Depends(opened_btw)],
         db: Annotated[AsyncClient, Depends(get_db)],
         call: Annotated[CallModel, Depends(get_call_model)],
     ) -> AsyncIterator[AdvisorStreamEvent]:

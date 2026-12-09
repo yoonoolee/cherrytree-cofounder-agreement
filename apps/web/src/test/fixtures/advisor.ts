@@ -1,9 +1,8 @@
 /** Typed builders for the Advisor documents (`advisor/state`, `turns/{index}`). */
 import type {
-  AdvisorBtwTurn,
   AdvisorMessage,
-  AdvisorReplyTurn,
   AdvisorState,
+  AdvisorTurn,
   ChecklistItem,
   ChecklistSection,
   Followup,
@@ -107,13 +106,9 @@ export function makeMessage(overrides: Partial<AdvisorMessage> = {}): AdvisorMes
   };
 }
 
-export function makeTurn(
-  index: number,
-  overrides: Partial<AdvisorReplyTurn> = {},
-): AdvisorReplyTurn {
+export function makeTurn(index: number, overrides: Partial<AdvisorTurn> = {}): AdvisorTurn {
   return {
     index,
-    kind: 'turn',
     uid: 'user_admin',
     screen: 'screen_1',
     reply: REPLY,
@@ -121,24 +116,6 @@ export function makeTurn(
     message: makeMessage(),
     traceId: null,
     createdAt: timestamp('2026-10-25T10:05:00Z'),
-    ...overrides,
-  };
-}
-
-export function makeBtwTurn(
-  index: number,
-  overrides: Partial<AdvisorBtwTurn> = {},
-): AdvisorBtwTurn {
-  return {
-    index,
-    kind: 'btw',
-    uid: 'user_admin',
-    screen: 'screen_1',
-    quote: 'climbing gym',
-    question: 'Does it matter where we met?',
-    message: { type: 'answer', text: 'Not for the agreement.', sources: [] },
-    traceId: null,
-    createdAt: timestamp('2026-10-25T10:06:00Z'),
     ...overrides,
   };
 }

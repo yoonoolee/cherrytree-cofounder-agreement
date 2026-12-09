@@ -13,7 +13,7 @@ src/cherrytree_agent/
 ├── contracts/           # GENERATED from packages/shared's Zod schemas: models.py, schema.json
 ├── llm/                 # The shared runtime: AgentConfig, run_agent (the loop), call_model (the only model caller)
 ├── tools/               # Tools by name (registry.py); our own run here, web_search/web_fetch run at Anthropic
-├── advisor/             # Advisor config, session start, turn and btw (run + atomic save), stream parser, transcript
+├── advisor/             # Advisor config, session start, turn (run + atomic save), stream parser, transcript
 ├── drafting/            # Drafting config, job start (browser) and the job itself (Cloud Tasks worker)
 ├── review/              # Review config and its first-draft run
 ├── editing/             # Editing agent: rewrites selected text and answers comment threads
@@ -51,7 +51,7 @@ gcloud iam service-accounts add-iam-policy-binding agent-service@<projectId>.iam
   --project=<projectId> --member=user:<google-account> --role=roles/iam.serviceAccountTokenCreator
 ```
 
-`ANTHROPIC_API_KEY` comes from your shell (macOS keychain, read in `~/.zshrc`). Langfuse tracing is on only when `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` are set: from the shell the same way locally, from Secret Manager on Cloud Run. Traces go to the Langfuse Cloud US project of the environment (`LANGFUSE_BASE_URL`), one session per project id, tagged `local` or `dev` (`LANGFUSE_TRACING_ENVIRONMENT`, set by the npm scripts). An Advisor turn or btw is one trace, `advisor_run`, with a step per stage: `load_context` (Firestore reads), `build_input` (the input as the model gets it), `call_model` (each model call, with any tools under it), `apply_output` (the highlights, updates and message applied, or why they were rejected) and `save` (the Firestore transaction). Non-secret settings are in `.env.cherrytree-cofounder-agree-dev` (committed).
+`ANTHROPIC_API_KEY` comes from your shell (macOS keychain, read in `~/.zshrc`). Langfuse tracing is on only when `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` are set: from the shell the same way locally, from Secret Manager on Cloud Run. Traces go to the Langfuse Cloud US project of the environment (`LANGFUSE_BASE_URL`), one session per project id, tagged `local` or `dev` (`LANGFUSE_TRACING_ENVIRONMENT`, set by the npm scripts). An Advisor turn is one trace, `advisor_run`, with a step per stage: `load_context` (Firestore reads), `build_input` (the input as the model gets it), `call_model` (each model call, with each server step under it: `web_search`, `web_fetch`, `compact`, `clear_tool_results`), `apply_output` (the highlights, follow-ups, updates and message applied, or why they were rejected) and `save` (the Firestore transaction). Non-secret settings are in `.env.cherrytree-cofounder-agree-dev` (committed).
 
 ## Drafting job
 

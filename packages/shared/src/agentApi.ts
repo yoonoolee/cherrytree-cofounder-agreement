@@ -7,12 +7,7 @@
  */
 import { z } from 'zod';
 
-import {
-  advisorMessageSchema,
-  btwMessageSchema,
-  highlightSchema,
-  turnHighlightSchema,
-} from './domain/advisor.ts';
+import { advisorMessageSchema, highlightSchema, turnHighlightSchema } from './domain/advisor.ts';
 import { draftBlockSchema, draftStatusSchema } from './domain/draft.ts';
 
 export const ADVISOR_REPLY_MAX_LENGTH = 20_000;
@@ -25,23 +20,20 @@ export type AdvisorSessionResponse = z.infer<typeof advisorSessionResponseSchema
 
 /**
  * `POST /v1/projects/{projectId}/advisor/turns` — answered with a stream of `AdvisorStreamEvent`.
- * Before the stream opens: 409 if another turn or btw was saved since, 429 (with `Retry-After`, in
+ * Before the stream opens: 409 if another turn was saved since, 429 (with `Retry-After`, in
  * seconds) if the user started too many agent runs this hour.
  */
 export const advisorTurnRequestSchema = z.object({
   reply: z.string().min(1).max(ADVISOR_REPLY_MAX_LENGTH),
   /** The turn count the browser last saw. The turn saves only if nothing else was saved since. */
   expectedTurnIndex: z.number().int().min(0),
+  /**
+   * The browser's IANA time zone (e.g. `America/Los_Angeles`), so the Advisor knows the user's
+   * date. The agent service rejects a name it doesn't know.
+   */
+  timeZone: z.string().min(1).max(64),
 });
 export type AdvisorTurnRequest = z.infer<typeof advisorTurnRequestSchema>;
-
-/** `POST /v1/projects/{projectId}/advisor/btw` — like a turn, for a question about `quote`. */
-export const advisorBtwRequestSchema = z.object({
-  quote: z.string().min(1).max(ADVISOR_REPLY_MAX_LENGTH),
-  question: z.string().min(1).max(ADVISOR_REPLY_MAX_LENGTH),
-  expectedTurnIndex: z.number().int().min(0),
-});
-export type AdvisorBtwRequest = z.infer<typeof advisorBtwRequestSchema>;
 
 /**
  * - `temporary`: the model call failed after retries; the reply can be sent again.
@@ -52,14 +44,16 @@ export const advisorTurnErrorCodeSchema = z.enum(['temporary', 'refusal', 'stale
 export type AdvisorTurnErrorCode = z.infer<typeof advisorTurnErrorCodeSchema>;
 
 /**
- * Server-sent events of a turn or btw, ending with `done` (a turn) or `btw_done` (a btw) once it is
- * saved, or with `error`, which drops everything streamed before it.
+ * Server-sent events of a turn, ending with `done` once it is saved, or with `error`, which drops
+ * everything streamed before it.
  * - `green_highlight`: a fact noted in this turn's reply, as the model writes it.
  * - `red_highlight`: a follow-up's highlight, as the model writes it.
- * - `withdraw_highlights`: takes back every highlight sent so far, from output that was not applied
- *   (it is being written again).
- * - `answer_delta`: the message's `answer` (a btw: its `text`) as it is written.
- * `done` and `btw_done` carry the saved message, which is authoritative.
+ * - `answer_delta`: the message's `answer` as it is written.
+ * - `message`: the message once it is written, before the checklist updates and the save,
+ *   with the text of the follow-up it asks (`followupText`, for `followup`).
+ * - `withdraw`: takes back the highlights, answer and message sent so far, from output that was
+ *   not applied (it is being written again).
+ * `done` carries the saved message, which is authoritative.
  */
 export const advisorStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('green_highlight'), highlight: highlightSchema }),
@@ -68,10 +62,14 @@ export const advisorStreamEventSchema = z.discriminatedUnion('type', [
     followupId: z.string(),
     highlight: turnHighlightSchema,
   }),
-  z.object({ type: z.literal('withdraw_highlights') }),
   z.object({ type: z.literal('answer_delta'), text: z.string() }),
+  z.object({
+    type: z.literal('message'),
+    message: advisorMessageSchema,
+    followupText: z.string().nullable(),
+  }),
+  z.object({ type: z.literal('withdraw') }),
   z.object({ type: z.literal('done'), index: z.number().int(), message: advisorMessageSchema }),
-  z.object({ type: z.literal('btw_done'), index: z.number().int(), message: btwMessageSchema }),
   z.object({ type: z.literal('error'), code: advisorTurnErrorCodeSchema }),
 ]);
 export type AdvisorStreamEvent = z.infer<typeof advisorStreamEventSchema>;

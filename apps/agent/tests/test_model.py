@@ -6,6 +6,7 @@ import pytest
 from anthropic.types.beta import BetaMessage
 
 from cherrytree_agent.advisor.config import ADVISOR
+from cherrytree_agent.drafting.config import DRAFTING
 from cherrytree_agent.llm import model
 from cherrytree_agent.llm.model import request_params, usage_and_cost
 from cherrytree_agent.tools.registry import definitions
@@ -25,17 +26,37 @@ def test_every_call_uses_the_designed_settings() -> None:
     assert params["output_config"]["effort"] == "medium"
     assert params["output_config"]["format"]["type"] == "json_schema"
     assert params["fallbacks"] == "default"
-    assert set(params["betas"]) == {"compact-2026-01-12", "server-side-fallback-2026-07-01"}
+    assert set(params["betas"]) == {
+        "compact-2026-01-12",
+        "server-side-fallback-2026-07-01",
+        "context-management-2025-06-27",
+    }
     assert params["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
     assert params["cache_control"] == {"type": "ephemeral"}
-    assert params["context_management"]["edits"][0]["trigger"]["value"] == 350_000
+    assert params["context_management"]["edits"] == [
+        {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 200_000},
+            "keep": {"type": "tool_uses", "value": 10},
+            "clear_at_least": {"type": "input_tokens", "value": 50_000},
+        },
+        {"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 350_000}},
+    ]
     assert "temperature" not in params
+
+
+def test_only_agents_that_ask_for_it_clear_old_tool_results() -> None:
+    params = request_params(
+        DRAFTING.model, system="System prompt", messages=[], tools=[], output_schema=None
+    )
+    assert [edit["type"] for edit in params["context_management"]["edits"]] == ["compact_20260112"]
+    assert "context-management-2025-06-27" not in params["betas"]
 
 
 def test_the_advisor_message_keeps_the_streaming_order() -> None:
     schema = ADVISOR.output_schema
     assert schema is not None
-    assert schema["required"] == ["greenHighlights", "updates", "message"]
+    assert schema["required"] == ["greenHighlights", "followups", "message", "updates"]
     turn_message = schema["$defs"]["AdvisorMessage"]
     assert turn_message["required"] == [
         "type",
@@ -125,6 +146,10 @@ class _FakeStream:
     async def get_final_message(self) -> BetaMessage:
         return self.final
 
+    @property
+    def current_message_snapshot(self) -> BetaMessage:
+        return self.final
+
 
 async def test_call_model_streams_text_to_the_handler(
     monkeypatch: pytest.MonkeyPatch,
@@ -160,3 +185,126 @@ async def test_call_model_streams_text_to_the_handler(
     assert handler.starts == 1
     assert handler.text == '{"a": 1}'
     assert stream.params["model"] == "claude-opus-5-5"
+
+
+class _RecordingLangfuse:
+    """Records the steps `call_model` traces, in place of the Langfuse client."""
+
+    def __init__(self) -> None:
+        self.steps: list[dict[str, Any]] = []
+
+    def start_observation(self, *, as_type: str, name: str, input: Any) -> SimpleNamespace:
+        step: dict[str, Any] = {"as_type": as_type, "name": name, "input": input, "ended": False}
+        self.steps.append(step)
+        return SimpleNamespace(
+            update=lambda **fields: step.update(fields),
+            end=lambda: step.update(ended=True),
+        )
+
+    def create_event(self, *, name: str, output: Any) -> None:
+        self.steps.append({"as_type": "event", "name": name, "output": output})
+
+    def update_current_generation(self, **_: Any) -> None:
+        pass
+
+
+async def test_each_server_tool_call_is_its_own_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    search_code = 'r = await web_search({"query": "LegalZoom order status"})'
+    final = message(
+        {
+            "type": "server_tool_use",
+            "id": "s1",
+            "name": "code_execution",
+            "input": {"code": search_code},
+        },
+        {
+            "type": "code_execution_tool_result",
+            "tool_use_id": "s1",
+            "content": {
+                "type": "code_execution_result",
+                "stdout": "",
+                "stderr": "AttributeError",
+                "return_code": 1,
+                "content": [],
+            },
+        },
+        {
+            "type": "server_tool_use",
+            "id": "s2",
+            "name": "web_fetch",
+            "input": {"url": "https://a.example/"},
+        },
+        {
+            "type": "web_fetch_tool_result",
+            "tool_use_id": "s2",
+            "content": {
+                "type": "web_fetch_result",
+                "url": "https://a.example/",
+                "retrieved_at": "2026-12-08T20:00:00Z",
+                "content": {
+                    "type": "document",
+                    "source": {"type": "text", "media_type": "text/plain", "data": "Hi"},
+                    "title": "A",
+                },
+            },
+        },
+        text("{}"),
+    )
+    events = [SimpleNamespace(type="content_block_stop", index=i) for i in range(5)]
+    stream = _FakeStream(events, final)
+    client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_: stream))
+    )
+    monkeypatch.setattr(model, "_client", lambda: client)
+    langfuse = _RecordingLangfuse()
+    monkeypatch.setattr(model, "get_client", lambda: langfuse)
+
+    await model.call_model(
+        ADVISOR.model,
+        system="S",
+        messages=[],
+        tools=[],
+        output_schema=None,
+        handler=RecordingHandler(),
+    )
+
+    search, fetch = langfuse.steps
+    assert (search["name"], search["level"], search["ended"]) == ("web_search", "WARNING", True)
+    assert search["output"] == {"stdout": "", "stderr": "AttributeError", "return_code": 1}
+    assert (fetch["name"], fetch["level"], fetch["ended"]) == ("web_fetch", None, True)
+    assert fetch["output"] == {"url": "https://a.example/", "retrieved_at": "2026-12-08T20:00:00Z"}
+
+
+async def test_compaction_and_clearing_are_their_own_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    cleared = {
+        "type": "clear_tool_uses_20250919",
+        "cleared_tool_uses": 4,
+        "cleared_input_tokens": 61_000,
+    }
+    final = message(
+        {"type": "compaction", "content": "Summary of the interview so far."},
+        text("{}"),
+        context_management={"applied_edits": [cleared]},
+    )
+    events = [SimpleNamespace(type="content_block_stop", index=i) for i in range(2)]
+    stream = _FakeStream(events, final)
+    client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(stream=lambda **_: stream))
+    )
+    monkeypatch.setattr(model, "_client", lambda: client)
+    langfuse = _RecordingLangfuse()
+    monkeypatch.setattr(model, "get_client", lambda: langfuse)
+
+    await model.call_model(
+        ADVISOR.model,
+        system="S",
+        messages=[],
+        tools=[],
+        output_schema=None,
+        handler=RecordingHandler(),
+    )
+
+    assert langfuse.steps == [
+        {"as_type": "event", "name": "compact", "output": "Summary of the interview so far."},
+        {"as_type": "event", "name": "clear_tool_results", "output": cleared},
+    ]

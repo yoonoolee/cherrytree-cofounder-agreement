@@ -35,6 +35,10 @@ def project_ref(db: AsyncClient, project_id: str) -> AsyncDocumentReference:
     return db.collection("projects").document(project_id)
 
 
+def user_ref(db: AsyncClient, uid: str) -> AsyncDocumentReference:
+    return db.collection("users").document(uid)
+
+
 def advisor_state_ref(db: AsyncClient, project_id: str) -> AsyncDocumentReference:
     return project_ref(db, project_id).collection("advisor").document("state")
 

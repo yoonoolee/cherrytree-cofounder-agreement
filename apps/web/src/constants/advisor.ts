@@ -9,11 +9,8 @@ export const ADVISOR_MOVE_ON = {
 export const ADVISOR_COPY = {
   replyPlaceholder: 'The more you share, the better. Just brain dump.',
   followupPlaceholder: 'Say as much as you want.',
-  selectHint: 'Select to ask',
-  btwPlaceholder: 'Ask a question…',
-  /** Read to screen readers while the Advisor works on a reply or a btw (the screen shows dots). */
+  /** Read to screen readers while the Advisor works on a reply (the screen shows dots). */
   thinking: 'Working on your answer',
-  btwThinking: 'Looking into it',
   /** Asked before leaving while the Advisor answers: leaving cancels the reply, unsaved. */
   leaveWhileAnswering:
     "The Advisor is still answering. If you leave now, what you just sent won't be saved. Leave anyway?",

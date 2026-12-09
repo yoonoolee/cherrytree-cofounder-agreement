@@ -4,6 +4,7 @@ threads, both saved with the draft."""
 from dataclasses import dataclass
 
 from google.cloud.firestore import AsyncClient
+from langfuse import get_client, observe
 
 from cherrytree_agent.contracts.models import DraftBlock, DraftFix
 from cherrytree_agent.draft.context import DraftContext
@@ -24,6 +25,7 @@ class FirstDraftReview:
     threads: list[NewThread]
 
 
+@observe(name="review", capture_input=False, capture_output=False)
 async def review_first_draft(
     db: AsyncClient,
     project_id: str,
@@ -49,4 +51,8 @@ async def review_first_draft(
         handler=NoStream(),
         call=call,
     )
-    return FirstDraftReview(fixes=draft.fixes(), threads=draft.threads)
+    review = FirstDraftReview(fixes=draft.fixes(), threads=draft.threads)
+    get_client().update_current_span(
+        output={"fixes": len(review.fixes), "threads": len(review.threads)}
+    )
+    return review

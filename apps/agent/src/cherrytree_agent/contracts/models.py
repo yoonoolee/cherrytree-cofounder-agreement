@@ -9,6 +9,23 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 type Model = Any
 
 
+class UserDoc(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    user_id: Annotated[str, Field(alias="userId")]
+    email: str
+    first_name: Annotated[str, Field(alias="firstName")]
+    last_name: Annotated[str, Field(alias="lastName")]
+    picture: str | None
+    created_at: Annotated[AwareDatetime, Field(alias="createdAt")]
+    last_login_at: Annotated[AwareDatetime | None, Field(alias="lastLoginAt")]
+    deleted: bool
+    stripe_customer_id: Annotated[str | None, Field(alias="stripeCustomerId")] = None
+    deleted_at: Annotated[AwareDatetime | None, Field(alias="deletedAt")] = None
+
+
 class Member(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -110,6 +127,16 @@ class Followup(BaseModel):
     highlight: TurnHighlight | None
 
 
+class NewFollowup(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    id: str
+    text: str
+    highlight: str | None
+
+
 class Screen(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -155,26 +182,15 @@ class AdvisorMessage(BaseModel):
     sources: list[WebSource]
 
 
-class BtwMessage(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-    )
-    type: Literal["answer"]
-    text: str
-    sources: list[WebSource]
-
-
 class ChecklistUpdate(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
-    op: Literal["add_item", "add_followup", "status"]
+    op: Literal["add_item", "status"]
     id: str
     section: str | None
     text: str | None
-    highlight: str | None
     status: ChecklistStatus | None
     answer: str | None
 
@@ -185,11 +201,12 @@ class AdvisorOutput(BaseModel):
         populate_by_name=True,
     )
     green_highlights: Annotated[list[str], Field(alias="greenHighlights")]
+    followups: list[NewFollowup]
+    message: AdvisorMessage
     updates: list[ChecklistUpdate]
-    message: AdvisorMessage | BtwMessage
 
 
-class AdvisorReplyTurn(BaseModel):
+class AdvisorTurn(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
@@ -199,29 +216,9 @@ class AdvisorReplyTurn(BaseModel):
     screen: str
     trace_id: Annotated[str | None, Field(alias="traceId")]
     created_at: Annotated[AwareDatetime, Field(alias="createdAt")]
-    kind: Literal["turn"]
     reply: str
     green_highlights: Annotated[list[Highlight], Field(alias="greenHighlights")]
     message: AdvisorMessage
-
-
-class AdvisorBtwTurn(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-    )
-    index: Annotated[int, Field(ge=-9007199254740991, le=9007199254740991)]
-    uid: str
-    screen: str
-    trace_id: Annotated[str | None, Field(alias="traceId")]
-    created_at: Annotated[AwareDatetime, Field(alias="createdAt")]
-    kind: Literal["btw"]
-    quote: str
-    question: str
-    message: BtwMessage
-
-
-type AdvisorTurn = AdvisorReplyTurn | AdvisorBtwTurn
 
 
 class TranscriptEntry(BaseModel):
@@ -392,16 +389,7 @@ class AdvisorTurnRequest(BaseModel):
     )
     reply: Annotated[str, Field(max_length=20000, min_length=1)]
     expected_turn_index: Annotated[int, Field(alias="expectedTurnIndex", ge=0, le=9007199254740991)]
-
-
-class AdvisorBtwRequest(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-    )
-    quote: Annotated[str, Field(max_length=20000, min_length=1)]
-    question: Annotated[str, Field(max_length=20000, min_length=1)]
-    expected_turn_index: Annotated[int, Field(alias="expectedTurnIndex", ge=0, le=9007199254740991)]
+    time_zone: Annotated[str, Field(alias="timeZone", max_length=64, min_length=1)]
 
 
 class StartDraftResponse(BaseModel):
@@ -494,14 +482,6 @@ class AdvisorRedHighlightEvent(BaseModel):
     highlight: TurnHighlight
 
 
-class AdvisorWithdrawHighlightsEvent(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-    )
-    type: Literal["withdraw_highlights"]
-
-
 class AdvisorAnswerDeltaEvent(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -509,6 +489,24 @@ class AdvisorAnswerDeltaEvent(BaseModel):
     )
     type: Literal["answer_delta"]
     text: str
+
+
+class AdvisorMessageEvent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    type: Literal["message"]
+    message: AdvisorMessage
+    followup_text: Annotated[str | None, Field(alias="followupText")]
+
+
+class AdvisorWithdrawEvent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    type: Literal["withdraw"]
 
 
 class AdvisorDoneEvent(BaseModel):
@@ -519,16 +517,6 @@ class AdvisorDoneEvent(BaseModel):
     type: Literal["done"]
     index: Annotated[int, Field(ge=-9007199254740991, le=9007199254740991)]
     message: AdvisorMessage
-
-
-class AdvisorBtwDoneEvent(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-    )
-    type: Literal["btw_done"]
-    index: Annotated[int, Field(ge=-9007199254740991, le=9007199254740991)]
-    message: BtwMessage
 
 
 class AdvisorErrorEvent(BaseModel):
@@ -573,10 +561,10 @@ type DraftDocumentRequest = DraftFromMarkdownRequest | DraftApplyReviewRequest
 type AdvisorStreamEvent = (
     AdvisorGreenHighlightEvent
     | AdvisorRedHighlightEvent
-    | AdvisorWithdrawHighlightsEvent
     | AdvisorAnswerDeltaEvent
+    | AdvisorMessageEvent
+    | AdvisorWithdrawEvent
     | AdvisorDoneEvent
-    | AdvisorBtwDoneEvent
     | AdvisorErrorEvent
 )
 

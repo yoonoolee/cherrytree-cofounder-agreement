@@ -14,7 +14,6 @@ import {
   agentEditResponseSchema,
   saveDraftResponseSchema,
   startDraftResponseSchema,
-  type AdvisorBtwRequest,
   type AdvisorSessionResponse,
   type AdvisorStreamEvent,
   type AdvisorTurnErrorCode,
@@ -51,10 +50,7 @@ export class AgentError extends Error {
   }
 }
 
-/**
- * Events the caller handles; `done` (a turn) or `btw_done` (a btw) ends the stream, and `error` is
- * thrown as an `AgentError`.
- */
+/** Events the caller handles; `done` ends the stream, and `error` is thrown as an `AgentError`. */
 export type AdvisorRunEvent = Exclude<AdvisorStreamEvent, { type: 'error' }>;
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -130,7 +126,7 @@ export async function startAdvisorSession(projectId: string): Promise<AdvisorSes
 const STREAM_IDLE_MS = 20_000;
 
 /**
- * Runs one Advisor turn or btw, yielding its events in order up to its done event. Aborting
+ * Runs one Advisor turn, yielding its events in order up to its done event. Aborting
  * `signal` closes the stream, which cancels the run on the server: nothing is saved. A run that
  * goes quiet for `STREAM_IDLE_MS` is aborted the same way and fails as `temporary`.
  */
@@ -179,7 +175,7 @@ async function* streamAdvisorRun(
         const event = advisorStreamEventSchema.parse(JSON.parse(chunk.value.data));
         if (event.type === 'error') throw new AgentError(event.code);
         yield event;
-        if (event.type === 'done' || event.type === 'btw_done') return;
+        if (event.type === 'done') return;
       }
     } finally {
       // Cancelling propagates through the pipes to the body, so an early exit closes the
@@ -200,13 +196,6 @@ export const streamAdvisorTurn = (
   request: AdvisorTurnRequest,
   signal?: AbortSignal,
 ) => streamAdvisorRun(`${advisorPath(projectId)}/turns`, request, signal);
-
-/** A one-off question about selected text. */
-export const streamAdvisorBtw = (
-  projectId: string,
-  request: AdvisorBtwRequest,
-  signal?: AbortSignal,
-) => streamAdvisorRun(`${advisorPath(projectId)}/btw`, request, signal);
 
 /**
  * Starts Drafting + Review, which closes the Advisor. The job runs in the background; follow

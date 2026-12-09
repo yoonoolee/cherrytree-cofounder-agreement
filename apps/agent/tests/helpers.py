@@ -66,17 +66,18 @@ def advisor_json(
     question: str | None = None,
     type: str | None = None,
     answer: str | None = None,
+    followups: list[dict[str, Any]] | None = None,
     updates: list[dict[str, Any]] | None = None,
     green: list[str] | None = None,
 ) -> str:
-    """A turn's output: green highlights and checklist updates, then a follow-up by id, a new
-    screen's question, or the end of the interview."""
+    """A turn's output: green highlights and new follow-ups, a message (a follow-up by id, a new
+    screen's question, or the end of the interview), then checklist updates."""
     if type is None:
         type = "followup" if followup_id else "next_question" if question else "interview_complete"
     return json.dumps(
         {
             "greenHighlights": green or [],
-            "updates": updates or [],
+            "followups": followups or [],
             "message": {
                 "type": type,
                 "question": question,
@@ -84,16 +85,7 @@ def advisor_json(
                 "answer": answer,
                 "sources": [],
             },
-        }
-    )
-
-
-def btw_json(answer: str) -> str:
-    return json.dumps(
-        {
-            "greenHighlights": [],
-            "updates": [],
-            "message": {"type": "answer", "text": answer, "sources": []},
+            "updates": updates or [],
         }
     )
 
@@ -102,17 +94,16 @@ def _update(op: str, item_id: str, **fields: Any) -> dict[str, Any]:
     empty = {
         "section": None,
         "text": None,
-        "highlight": None,
         "status": None,
         "answer": None,
     }
     return {"op": op, "id": item_id, **empty, **fields}
 
 
-def followup_update(
+def new_followup(
     followup_id: str, highlight: str | None, text: str = "Tell me more?"
 ) -> dict[str, Any]:
-    return _update("add_followup", followup_id, highlight=highlight, text=text)
+    return {"id": followup_id, "text": text, "highlight": highlight}
 
 
 def item_update(item_id: str, section: str, text: str) -> dict[str, Any]:

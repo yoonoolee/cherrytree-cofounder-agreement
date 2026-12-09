@@ -38,7 +38,7 @@ function stream(events: AdvisorStreamEvent[]) {
 }
 
 describe('useAdvisorTurn', () => {
-  it('collects highlights and the answer, and drops the highlights it withdraws', async () => {
+  it('collects highlights, the answer and the message, and drops what it withdraws', async () => {
     const red = (followupId: string, start: number) => ({
       type: 'red_highlight' as const,
       followupId,
@@ -48,15 +48,19 @@ describe('useAdvisorTurn', () => {
       type: 'green_highlight' as const,
       highlight: { text: 'x', start, end: start + 1 },
     });
+    const message = makeMessage();
     stream([
       green(0),
       red('f_a', 3),
-      { type: 'withdraw_highlights' },
+      { type: 'answer_delta', text: 'Taken back. ' },
+      { type: 'message', message, followupText: 'Whose idea?' },
+      { type: 'withdraw' },
       green(1),
       red('f_b', 5),
       { type: 'answer_delta', text: 'Nice ' },
       { type: 'answer_delta', text: 'to hear.' },
-      { type: 'done', index: 0, message: makeMessage() },
+      { type: 'message', message, followupText: 'Which park?' },
+      { type: 'done', index: 0, message },
     ]);
     const { result } = renderHook(() => useAdvisorTurn('org_1'));
 
@@ -73,6 +77,8 @@ describe('useAdvisorTurn', () => {
       greenHighlights: [{ text: 'x', start: 1, end: 2 }],
       redHighlights: [{ followupId: 'f_b' }],
       answer: 'Nice to hear.',
+      message,
+      followupText: 'Which park?',
       saved: true,
     });
   });

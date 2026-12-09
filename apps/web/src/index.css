@@ -37,7 +37,6 @@
   /* Moving something across the screen: a gentle start and a long, soft landing. */
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-rise: rise 360ms var(--ease-soft) both;
-  --animate-sweep: sweep 750ms var(--ease-pen) both;
   --animate-fade: fade 260ms ease-out both;
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-progress: progress 1.9s var(--ease-soft) infinite;
@@ -52,14 +51,6 @@
   @keyframes fade {
     from {
       opacity: 0;
-    }
-  }
-  /* A pen underline drawn from left to right: the cover over it (`pen-stroke`) pulls away. */
-  @keyframes sweep {
-    from {
-      background-size:
-        100% 100%,
-        100% 100%;
     }
   }
   @keyframes shimmer {
@@ -92,19 +83,42 @@
 
 /*
  * A reply's highlights are loose pen strokes under the words (MarkedText): green for facts, red for
- * open follow-ups. Stretched to the marked text, with each wrapped line drawn on its own; the stroke
- * keeps its width however long the text. Over it lies a paper-coloured cover, pulled back to nothing
- * once drawn, so `animate-sweep` reveals the stroke from the left as it is written instead of
- * stretching it. An SVG image can't read CSS variables, so the strokes repeat --color-kept-ink and
- * --color-needs-ink.
+ * open follow-ups. `pen-stroke` stretches the stroke to the marked text and, cloned per wrapped line
+ * (`box-decoration-clone`), gives each line a stroke of its own that keeps its width however long
+ * the text. Inside it, `pen-cover` lays a paper-coloured cover over the stroke, pulled back to nothing
+ * once drawn, so `pen-sweep` reveals the stroke from the left as it is written instead of
+ * stretching it. The cover is not cloned: its lines are cut from one strip, so it pulls off the first
+ * line before the next, as a pen writes them. An SVG image can't read CSS variables, so the strokes
+ * repeat --color-kept-ink and --color-needs-ink.
+ *
+ * The pen draws one stroke at a time (MarkedText): `pen-waiting` holds a stroke under its cover
+ * until the one before has finished. The pen moves at one speed, so a stroke takes as long as it is
+ * long (`--stroke-length`, its characters), within bounds, after a short lift of the pen.
  */
 @utility pen-stroke {
-  background-image: linear-gradient(var(--color-paper), var(--color-paper)), var(--pen);
-  background-position: right, left;
-  background-size:
-    0% 100%,
-    100% 100%;
+  background-image: var(--pen);
+  background-size: 100% 100%;
   background-repeat: no-repeat;
+}
+@utility pen-cover {
+  /* The stroke's box: its padding holds the stroke under the text. */
+  padding-bottom: inherit;
+  background-image: linear-gradient(var(--color-paper), var(--color-paper));
+  background-position: right;
+  background-size: 0% 100%;
+  background-repeat: no-repeat;
+}
+@utility pen-sweep {
+  animation: sweep clamp(300ms, calc(var(--stroke-length) * 28ms), 2000ms) var(--ease-pen) 200ms
+    both;
+}
+@utility pen-waiting {
+  animation-play-state: paused;
+}
+@keyframes sweep {
+  from {
+    background-size: 100% 100%;
+  }
 }
 @utility pen-kept {
   --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%233d5e52' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
@@ -119,64 +133,50 @@
 }
 
 /*
- * A sent reply moves up into the thread (`reply` transition, AdvisorView): the first with its
- * question, which shrinks; a follow-up's from the bottom box with the Advisor's answer and question.
- * One piece at a time, the answer, the question, then the reply, each gliding to its place. Each
- * fades through on the way, the old text gone before the new appears, so text that changes size or
- * wraps never shows twice. The rest of the page crossfades without moving; the thread scrolls
- * after, on the same curve (glideScroll.ts).
+ * A sent reply moves up into the thread (`reply` transition, AdvisorView) slowly, one side at a time,
+ * while the Advisor works on its response: first what the Advisor said, then the reply. On the first
+ * reply the screen's question shrinks into the thread's title; on a follow-up the page scrolls the
+ * new exchange to the top (ScreenThread), so the thread with the earlier exchanges moves up as the
+ * Advisor's answer and follow-up rise from the bottom box. Every piece looks the same in both places
+ * (advisor/typography.ts), so it shows as it will in the thread and only moves, never fades; the
+ * question shows as it was while it shrinks. The pinned header stays over the thread, and the rest
+ * of the page changes at once.
  */
 @media (prefers-reduced-motion: no-preference) {
   html:active-view-transition-type(reply) {
+    &::view-transition-group(advisor-thread),
     &::view-transition-group(advisor-question),
-    &::view-transition-group(advisor-followup-answer) {
-      --step: 0ms;
-    }
-    &::view-transition-group(advisor-reply),
-    &::view-transition-group(advisor-followup) {
-      --step: 120ms;
-    }
-    &::view-transition-group(advisor-followup-reply) {
-      --step: 240ms;
-    }
-    &::view-transition-group(advisor-question),
-    &::view-transition-group(advisor-reply),
     &::view-transition-group(advisor-followup-answer),
     &::view-transition-group(advisor-followup),
+    &::view-transition-group(advisor-reply),
     &::view-transition-group(advisor-followup-reply) {
-      animation-duration: 800ms;
+      animation-duration: 1100ms;
       animation-timing-function: var(--ease-glide);
-      animation-delay: var(--step);
       animation-fill-mode: both;
     }
-    &::view-transition-old(advisor-question),
-    &::view-transition-old(advisor-reply),
-    &::view-transition-old(advisor-followup-answer),
-    &::view-transition-old(advisor-followup),
-    &::view-transition-old(advisor-followup-reply) {
-      animation: vt-fade-out 260ms ease-out var(--step) both;
-    }
-    &::view-transition-new(advisor-question),
-    &::view-transition-new(advisor-reply),
-    &::view-transition-new(advisor-followup-answer),
-    &::view-transition-new(advisor-followup),
-    &::view-transition-new(advisor-followup-reply) {
-      animation: vt-fade-in 520ms ease-out calc(var(--step) + 220ms) both;
+    &::view-transition-group(advisor-reply),
+    &::view-transition-group(advisor-followup-reply) {
+      animation-delay: 700ms;
     }
     &::view-transition-old(root),
-    &::view-transition-new(root) {
-      animation-duration: 360ms;
+    &::view-transition-old(advisor-thread),
+    &::view-transition-old(advisor-followup-answer),
+    &::view-transition-old(advisor-followup),
+    &::view-transition-old(advisor-reply),
+    &::view-transition-old(advisor-followup-reply),
+    &::view-transition-new(advisor-question) {
+      animation: none;
+      opacity: 0;
     }
-  }
-}
-@keyframes vt-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes vt-fade-in {
-  from {
-    opacity: 0;
+    &::view-transition-new(root),
+    &::view-transition-new(advisor-thread),
+    &::view-transition-new(advisor-followup-answer),
+    &::view-transition-new(advisor-followup),
+    &::view-transition-new(advisor-reply),
+    &::view-transition-new(advisor-followup-reply),
+    &::view-transition-old(advisor-question) {
+      animation: none;
+    }
   }
 }
 
@@ -220,9 +220,13 @@
     animation-name: fade;
   }
   .animate-shimmer,
-  .animate-dot,
-  .animate-sweep {
+  .animate-dot {
     animation: none;
+  }
+  /* Strokes appear at once, one after another: each still ends, which moves the pen on. */
+  .pen-sweep {
+    animation-duration: 1ms;
+    animation-delay: 0s;
   }
   .animate-progress {
     animation: none;

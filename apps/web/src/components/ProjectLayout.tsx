@@ -15,6 +15,9 @@ interface ProjectLayoutProps {
   pinHeader?: boolean;
 }
 
+/** The page's column: the header, the content and the bottom panel line up in it. */
+const COLUMN = 'mx-auto w-full max-w-310 px-6 sm:px-14';
+
 /**
  * Every project screen: the way back to the dashboard over the logo, the content, and the bottom panel
  * floating over it with the disclaimer under it.
@@ -28,8 +31,10 @@ function ProjectLayout({ children, nav, footer, pinHeader = false }: ProjectLayo
             ? "sticky top-0 z-20 bg-paper after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-linear-to-b after:from-paper after:from-50% after:to-transparent after:content-['']"
             : undefined
         }
+        // Its own layer in view transitions, so content moving up passes under it (index.css).
+        style={pinHeader ? { viewTransitionName: 'project-header' } : undefined}
       >
-        <header className="mx-auto flex w-full max-w-310 items-center justify-between gap-4 px-6 pt-10 sm:px-14 sm:pt-16">
+        <header className={`${COLUMN} flex items-center justify-between gap-4 pt-10 sm:pt-16`}>
           <div className="flex flex-col items-start gap-3">
             <BackToDashboard />
             <Link
@@ -43,12 +48,12 @@ function ProjectLayout({ children, nav, footer, pinHeader = false }: ProjectLayo
           {nav}
         </header>
       </div>
-      <main className="mx-auto flex w-full max-w-310 flex-1 flex-col px-6 pt-8 pb-16 sm:px-14">
-        {children}
-      </main>
-      <footer className="pointer-events-none sticky bottom-0 px-4 sm:px-14">
-        {footer && <div className="pointer-events-auto mx-auto w-full max-w-282">{footer}</div>}
-        <p className="pointer-events-auto mx-auto w-full max-w-282 bg-paper py-2 text-center text-[0.6875rem] text-ink-faint">
+      <main className={`${COLUMN} flex flex-1 flex-col pt-8 pb-16`}>{children}</main>
+      <footer className="pointer-events-none sticky bottom-0">
+        {footer && <div className={`pointer-events-auto ${COLUMN}`}>{footer}</div>}
+        <p
+          className={`pointer-events-auto ${COLUMN} bg-paper py-2 text-center text-[0.6875rem] text-ink-faint`}
+        >
           {DISCLAIMER}
         </p>
       </footer>

@@ -20,7 +20,6 @@ USER = {"role": "user", "content": [{"type": "text", "text": "We met in 2011."}]
 def context() -> ToolContext:
     state = AdvisorWorkingState.start(
         initial_state(),
-        kind="turn",
         index=0,
         replies={0: "We met in 2011."},
     )

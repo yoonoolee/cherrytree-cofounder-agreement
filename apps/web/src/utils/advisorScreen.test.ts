@@ -4,10 +4,11 @@ import {
   followupText,
   marksFor,
   numberHighlights,
+  threadReplies,
+  type AdvisorScreen,
 } from './advisorScreen.ts';
 import {
   makeAdvisorState,
-  makeBtwTurn,
   makeFollowup,
   makeMessage,
   makeTurn,
@@ -17,8 +18,8 @@ import {
 } from '../test/fixtures/advisor.ts';
 
 describe('advisorView', () => {
-  it('shows the last screen with only its replies, not btws', () => {
-    const view = advisorView(makeAdvisorState(), [makeTurn(0), makeBtwTurn(1)], null);
+  it('shows the last screen with its replies', () => {
+    const view = advisorView(makeAdvisorState(), [makeTurn(0)], null);
     expect(view?.kind).toBe('screen');
     if (view?.kind !== 'screen') return;
     expect(view.screen.id).toBe('screen_1');
@@ -108,6 +109,42 @@ describe('numberHighlights', () => {
       { start: 3, end: 5, kind: 'kept', sweep: true },
       { start: 0, end: 2, kind: 'needs', number: 2, sweep: true },
     ]);
+  });
+});
+
+describe('threadReplies', () => {
+  it('numbers the strokes a turn brings in by reading order, across the replies', () => {
+    const gym = makeFollowup('f_gym', 'Which gym?', 'climbing gym');
+    const state = withFollowups(makeAdvisorState({ turnCount: 1 }), 'screen_1', [gym]);
+    const view = advisorView(state, [makeTurn(0)], null);
+    const screen = view?.kind === 'screen' ? view.screen : ({} as AdvisorScreen);
+    const live = [{ followupId: 'f_gym', highlight: gym.highlight! }];
+    const { highlights } = numberHighlights([], live);
+    const unsaved = {
+      index: 1,
+      reply: 'In March, with Avery.',
+      greenHighlights: [
+        { text: 'Avery', start: 15, end: 20 },
+        { text: 'March', start: 3, end: 8 },
+      ],
+    };
+
+    const replies = threadReplies(screen, unsaved, highlights, 1);
+    const strokes = replies.map((r) =>
+      r.segments.filter((s) => s.mark).map((s) => [s.text, s.stroke]),
+    );
+    // Turn 0's own green highlight was drawn before; turn 1's red one on it comes first.
+    expect(strokes).toEqual([
+      [
+        ['climbing gym', 0],
+        ['Oakland', null],
+      ],
+      [
+        ['March', 1],
+        ['Avery', 2],
+      ],
+    ]);
+    expect(replies[1]?.answers).toEqual(screen.turns[0]?.message);
   });
 });
 

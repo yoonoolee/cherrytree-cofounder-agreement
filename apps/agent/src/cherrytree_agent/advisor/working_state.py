@@ -1,13 +1,12 @@
-"""The checklist, screens and highlights as one Advisor turn or btw changes them.
+"""The checklist, screens and highlights as one Advisor turn changes them.
 
-The run's output (its checklist updates, then its message) edits this copy, and the run saves it
-together with the turn, so a failed run changes nothing.
+The run's output (its follow-ups, checklist updates, then its message) edits this copy, and the
+run saves it together with the turn, so a failed run changes nothing.
 """
 
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Literal
 
 from cherrytree_agent.contracts.models import (
     AdvisorMessage,
@@ -18,11 +17,10 @@ from cherrytree_agent.contracts.models import (
     ChecklistUpdate,
     Followup,
     Highlight,
+    NewFollowup,
     Screen,
     TurnHighlight,
 )
-
-type RunKind = Literal["turn", "btw"]
 
 ID_PATTERN = re.compile(r"^[a-z0-9_]{1,40}$")
 
@@ -71,20 +69,18 @@ class AdvisorWorkingState:
     sections: list[ChecklistSection]
     screens: list[Screen]
     complete: bool
-    kind: RunKind
     index: int
     replies: dict[int, str]
     green_highlights: list[Highlight] = field(default_factory=list)
 
     @classmethod
     def start(
-        cls, state: AdvisorState, *, kind: RunKind, index: int, replies: dict[int, str]
+        cls, state: AdvisorState, *, index: int, replies: dict[int, str]
     ) -> "AdvisorWorkingState":
         return cls(
             deepcopy(state.sections),
             deepcopy(state.screens),
             state.complete,
-            kind,
             index,
             dict(replies),
         )
@@ -126,15 +122,10 @@ class AdvisorWorkingState:
             raise ChecklistError(f"Id {item_id!r} is already in use.")
         return item_id
 
-    def _refuse_in_btw(self) -> None:
-        if self.kind == "btw":
-            raise ChecklistError("Not available in a btw: answer the question only.")
-
     # -- Checklist and follow-up changes -----------------------------------------------------
 
     def green_highlight(self, quote: str) -> Highlight:
         """Where a fact the turn's reply settles is: one place in that reply."""
-        self._refuse_in_btw()
         positions = quote_positions(self.replies[self.index], quote) if quote.strip() else []
         if not positions:
             raise ChecklistError(f'"{quote}" is not in the reply.')
@@ -160,7 +151,6 @@ class AdvisorWorkingState:
         return locate_quote(quote, self.replies)
 
     def add_item(self, item_id: str, section_id: str, item: str) -> None:
-        self._refuse_in_btw()
         self._section(section_id).checklist.append(
             ChecklistItem(
                 id=self._new_id(item_id),
@@ -174,7 +164,6 @@ class AdvisorWorkingState:
     def add_followup(self, item_id: str, text: str, quote: str | None) -> None:
         """A follow-up on this screen: on the words `quote` in a reply, or on something the
         replies don't cover (`None`)."""
-        self._refuse_in_btw()
         self.screen.followups.append(
             Followup(
                 id=self._new_id(item_id),
@@ -186,7 +175,6 @@ class AdvisorWorkingState:
 
     def set_status(self, item_id: str, status: ChecklistStatus, answer: str | None) -> None:
         """A checklist item's status and answer, or the status of a follow-up on this screen."""
-        self._refuse_in_btw()
         item = self._item(item_id)
         if item is not None:
             item.status = status
@@ -205,14 +193,20 @@ class AdvisorWorkingState:
             if update.status is None:
                 raise ChecklistError("A status change needs a status.")
             self.set_status(update.id, update.status, update.answer)
-        elif update.op == "add_item":
+        else:
             if update.section is None or not update.text:
                 raise ChecklistError("add_item needs section and text.")
             self.add_item(update.id, update.section, update.text)
-        else:
-            if not update.text:
-                raise ChecklistError("add_followup needs text.")
-            self.add_followup(update.id, update.text, update.highlight)
+
+    def apply_followups(self, followups: list[NewFollowup]) -> None:
+        """The output's new follow-ups, added to this screen in order."""
+        for number, followup in enumerate(followups, start=1):
+            try:
+                if not followup.text:
+                    raise ChecklistError("A follow-up needs text.")
+                self.add_followup(followup.id, followup.text, followup.highlight)
+            except ChecklistError as error:
+                raise MessageError(f"Follow-up {number} ({followup.id}): {error}") from error
 
     def apply_updates(self, updates: list[ChecklistUpdate]) -> None:
         """The output's updates in order, so a later one can use an id an earlier one added."""
@@ -221,6 +215,17 @@ class AdvisorWorkingState:
                 self._apply_update(update)
             except ChecklistError as error:
                 raise MessageError(f"Update {number} ({update.id}): {error}") from error
+
+    def open_followup_text(self, followup_id: str | None) -> str | None:
+        """The question of a follow-up open on this screen, if `followup_id` is one."""
+        return next(
+            (
+                f.text
+                for f in self.screen.followups
+                if f.id == followup_id and f.status in ("todo", "current")
+            ),
+            None,
+        )
 
     def snapshot(self) -> "AdvisorWorkingState":
         return deepcopy(self)

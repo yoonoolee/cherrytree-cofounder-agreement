@@ -90,11 +90,27 @@ Each file already has small, made-up sample data in its real format, so everythi
 - [ ] **State-specific rules** (non-compete by state, LLC vs C-corp language). Parking lot; where they load is not designed yet.
 
 - [ ] **Agent service deploy (Phase 7):** in prod (where the `agent-service` account and its two project roles exist), `draftDocument`'s Cloud Run invoker binding for `agent-service` (its first deploy failed to set it and the next skipped it as unchanged; a deploy that changes the function sets it), the Drafting job setup (`apps/agent/README.md` → Drafting job: queue, `cloud-tasks` account, grants, `ANTHROPIC_API_KEY` and Langfuse secrets from a prod Langfuse project) and `apps/agent/.env.cherrytree-cofounder-agreement`; a CI deploy of the service (dev deploys with `npm run deploy:agent:dev`); `VITE_AGENT_URL` (the prod Cloud Run URL) in the `deploy-prod` workflow, and that URL in the hosting CSP `connect-src` in `firebase.json`.
-- [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 - [ ] Dashboard card progress is fixed at 0% (`PROJECT_PROGRESS_PERCENT`, `apps/web/src/pages/DashboardPage.tsx`). Derive it from the agent conversation.
 - [ ] Pro upgrade entry point in the agent UI: a Starter → Pro upgrade with the Pro waitlist form (`ProWaitlistForm`, today only in `PaymentModal`).
 - [ ] **Status while the Advisor is slow:** the bottom box shows only dots until the answer starts, and a reply that hears nothing for 20 seconds fails with "Something went wrong" (`STREAM_IDLE_MS` in `apps/web/src/lib/agent.ts`). Show a short status line after about 5 seconds of dots (e.g. "Still working on it…"), so the wait doesn't feel like silence. Copy goes in `constants/advisor.ts`.
 - [ ] Marketing copy still describes the survey, the equity calculator and inviting cofounders as collaborators (`PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
+
+### Evals
+
+Each eval replays real interviews (from Langfuse traces) and settles one decision. None exists yet.
+
+- [ ] **Tool result clearing: cost with and without it.** The Advisor clears old tool results once a request passes 200k input tokens, keeping the last 10 tool uses and clearing at least 50k (`advisor/config.py`). Each clearing is a `clear_tool_results` step under `call_model` in Langfuse, each compaction a `compact` step. Replay long interviews with clearing off, and at other thresholds, and compare the total cost (cache reads and the cache rewrite after each clearing) and the answers. Decide: keep clearing or turn it off; if kept, retune (re-run searches mean clear later or keep more; costly rewrites mean clear more at once).
+- [ ] **Advisor effort: medium vs low.** Thinking takes most of the wait before the first highlight (about 6.5s of 7.5s in a measured turn). Compare answer quality and the wait at `effort="low"` (`advisor/config.py`). Decide: switch to low if quality holds.
+
+### Build only if testing shows a need
+
+The model handles each of these today. Build one only when Langfuse traces, evals or tests show it failing.
+
+- [ ] **Contradictions between answers:** the Advisor catches them from its prompt and the checklist answers in its input. If traces show misses, add a prompt rule first, a separate check only if that fails.
+- [ ] **Date arithmetic** (vesting cliffs, filing windows): the model works dates out itself. If traces show wrong dates, add a small deterministic date tool.
+- [ ] **Web search filtering failures:** web search runs code that Opus writes to filter the results, and that code sometimes fails, leaving it with little to go on. Each failure is a `web_search` step at level WARNING in Langfuse (filter observations by name and level). If they are frequent, set `"allowed_callers": ["direct"]` on the tool in `tools/registry.py`: full results, no code step, more tokens.
+- [ ] **Equity split totals:** the model is relied on to notice a split that doesn't add up to 100%. If one slips through, store the split as numbers in the checklist answer and validate it in `advisor/working_state.py`, so a bad total makes the model write the response again like any other `MessageError`.
+- [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 
 ---
 

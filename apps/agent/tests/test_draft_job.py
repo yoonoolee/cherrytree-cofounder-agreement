@@ -196,7 +196,11 @@ async def test_drafting_closes_the_advisor(client: httpx.AsyncClient, db: AsyncC
     response = await client.post(
         f"/v1/projects/{PROJECT_ID}/advisor/turns",
         headers=headers(),
-        json={"reply": "One more thing", "expectedTurnIndex": 0},
+        json={
+            "reply": "One more thing",
+            "expectedTurnIndex": 0,
+            "timeZone": "America/Los_Angeles",
+        },
     )
     assert response.status_code == 409
 
