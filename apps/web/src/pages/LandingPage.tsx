@@ -17,6 +17,9 @@ import ScrollLitStatement from '../components/ScrollLitStatement.tsx';
 import ProtectCta from '../components/ProtectCta.tsx';
 import FaqList, { type Faq } from '../components/FaqList.tsx';
 import ButtonArrow from '../components/ButtonArrow.tsx';
+import AnnotatedAgreement from '../components/AnnotatedAgreement.tsx';
+import AgreementPanels from '../components/AgreementPanels.tsx';
+import VestingChart from '../components/VestingChart.tsx';
 import LandingIntro from '../components/LandingIntro.tsx';
 import LogoMark from '../components/LogoMark.tsx';
 import { type IntroPhase, shouldPlayIntro, trackLandingScroll } from '../utils/landingIntro.ts';
@@ -315,6 +318,10 @@ const STEPS: readonly { title: string; short: string; Panel: ComponentType }[] =
 
 // ── What's in your agreement: a bento of tiles, each with a small example visual ────────────────
 
+// The bento is hidden for now, in favor of the close-up of the agreement and its panels. Set to true
+// to bring it back above them.
+const SHOW_BENTO: boolean = false;
+
 const AGREEMENT_SECTIONS = [
   {
     tab: 'coverage',
@@ -358,9 +365,15 @@ const AG_COVERAGE = [
 ];
 
 // Panel color behind each section's example, in the same order as AGREEMENT_SECTIONS.
-// Muted tints drawn from the blossom painting: hill sage, blossom, cloud, sky, meadow — ordered so
-// warm and cool tones alternate across the bento grid rather than splitting by row.
-const AG_TINTS = ['#c6d0c1', '#e4d4d1', '#e6e1d8', '#ccd6df', '#d0d3b6'] as const;
+// The painting's tints (index.css), ordered so warm and cool tones alternate across the bento grid
+// rather than splitting by row.
+const AG_TINTS = [
+  'var(--lp-tint-green)',
+  'var(--lp-tint-pink)',
+  'var(--lp-tint-beige)',
+  'var(--lp-tint-blue)',
+  'var(--lp-tint-meadow)',
+] as const;
 
 const agRow = (label: string, value: string) => (
   <div className="lp-agv-row">
@@ -422,22 +435,7 @@ const AG_VISUALS: readonly ReactNode[] = [
     {agRow('Roles', 'CEO · CTO')}
     {agRow('Major decisions', 'Both cofounders')}
   </>,
-  <div className="lp-agv-vest">
-    <div className="lp-agv-cols">
-      {AG_VEST.map((pct, i) => (
-        <div
-          key={i}
-          className={`lp-agv-col${pct === 0 ? ' none' : ''}${i === 2 ? ' cliff' : ''}`}
-          style={{ height: `${Math.max(pct, 4)}%`, '--i': i } as CSSProperties}
-        />
-      ))}
-    </div>
-    <div className="lp-agv-axis">
-      {['Year 1', 'Year 2', 'Year 3', 'Year 4'].map((y) => (
-        <span key={y}>{y}</span>
-      ))}
-    </div>
-  </div>,
+  <VestingChart key="vesting" vested={AG_VEST} />,
   <div className="lp-agv-cal">
     <div className="lp-agv-cal-grid">
       {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
@@ -705,25 +703,31 @@ function LandingPage() {
               <div className="lp-feat-header lp-lit-header">
                 <ScrollLitStatement text={LIT_LEGALESE} />
               </div>
-              <div className="lp-bento">
-                {AGREEMENT_SECTIONS.map((item, i) => (
-                  <article
-                    key={item.tab}
-                    className={`lp-bento-tile lp-rv${'wide' in item ? ' lp-bento-wide' : ''}`}
-                  >
-                    <div
-                      className="lp-bento-vis"
-                      style={{ '--ag-tint': AG_TINTS[i] } as CSSProperties}
+              {SHOW_BENTO && (
+                <div className="lp-bento">
+                  {AGREEMENT_SECTIONS.map((item, i) => (
+                    <article
+                      key={item.tab}
+                      className={`lp-bento-tile lp-rv${'wide' in item ? ' lp-bento-wide' : ''}`}
                     >
-                      <div className="lp-feat-v2-grain" aria-hidden="true" />
-                      <div className="lp-bento-mini">{AG_VISUALS[i]}</div>
-                    </div>
-                    <div className="lp-bento-copy">
-                      <h3>{item.title}</h3>
-                      <p>{item.desc}</p>
-                    </div>
-                  </article>
-                ))}
+                      <div
+                        className="lp-bento-vis"
+                        style={{ '--ag-tint': AG_TINTS[i] } as CSSProperties}
+                      >
+                        <div className="lp-feat-v2-grain" aria-hidden="true" />
+                        <div className="lp-bento-mini">{AG_VISUALS[i]}</div>
+                      </div>
+                      <div className="lp-bento-copy">
+                        <h3>{item.title}</h3>
+                        <p>{item.desc}</p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+              <div className="lp-closeup">
+                <AnnotatedAgreement />
+                <AgreementPanels />
               </div>
             </div>
           </section>

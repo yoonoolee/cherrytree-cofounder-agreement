@@ -525,6 +525,13 @@ body {
   --lp-green-text: #2e6b4a;
   --lp-green-lt: #6a9e8a;
   --lp-green-bg: #eaf1ee;
+  /* Muted tints drawn from the blossom painting: sky, cloud, hill sage, blossom, meadow. */
+  --lp-tint-blue: #ccd6df;
+  --lp-tint-beige: #e6e1d8;
+  --lp-tint-green: #c6d0c1;
+  --lp-tint-pink: #e4d4d1;
+  --lp-tint-meadow: #d0d3b6;
+  --lp-card-shadow: 0 1px 2px rgba(34, 30, 25, 0.04), 0 8px 24px rgba(34, 30, 25, 0.06);
   --lp-sans: 'Geist', sans-serif;
   /* Side margin: scales with the viewport, then holds content to ~1280px. */
   --lp-gutter: max(clamp(24px, 6vw, 80px), calc((100vw - 1280px) / 2));
@@ -1204,8 +1211,7 @@ body {
   color: var(--lp-green-text) !important;
 }
 .lp-agv-cols {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  display: grid; /* VestingChart sets a column per bar */
   gap: 8px;
   align-items: end;
   height: 112px;
@@ -1479,9 +1485,7 @@ body {
   min-width: 0;
   /* On the white page, a hairline border and a soft shadow lift the card off it. */
   border: 1px solid #f0eeeb;
-  box-shadow:
-    0 1px 2px rgba(34, 30, 25, 0.04),
-    0 8px 24px rgba(34, 30, 25, 0.06);
+  box-shadow: var(--lp-card-shadow);
 }
 .lp-bento-wide {
   grid-column: span 2;
@@ -1499,7 +1503,7 @@ body {
   border-radius: var(--lp-radius-inner);
   background: var(--ag-tint, #c6d0c1);
 }
-.lp-bento-vis .lp-feat-v2-grain {
+:is(.lp-bento-vis, .lp-tall-panel) .lp-feat-v2-grain {
   opacity: 0.7;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.45'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.45'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.45'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='0.85'/%3E%3C/svg%3E");
 }
@@ -1633,6 +1637,382 @@ body {
     padding: 36px 0;
   }
 }
+/* ── The agreement up close: the annotated agreement over its four panels, as one block ── */
+.lp-closeup {
+  display: grid;
+  gap: 16px;
+}
+.lp-bento + .lp-closeup {
+  margin-top: clamp(72px, 11vw, 140px);
+}
+/* Each panel is one of the painting's tints, and its graphic is drawn in another panel's hue so it
+   stands out. Where labels sit on the deep shade (pink, blue), it's light enough for black text. */
+.lp-tone-pink {
+  --tone-deep: #4a78a3;
+  --tone-soft: #9db8cf;
+  background-color: var(--lp-tint-pink);
+}
+.lp-tone-beige {
+  --tone-deep: #4f7350;
+  --tone-soft: #a3bd98;
+  background-color: var(--lp-tint-beige);
+}
+.lp-tone-blue {
+  --tone-deep: #b95a55;
+  --tone-soft: #e0aaa2;
+  background-color: var(--lp-tint-blue);
+}
+.lp-tone-green {
+  --tone-deep: #8a5a2b;
+  --tone-soft: #dcb27c;
+  --tone-light: #f2dcb8;
+  background-color: var(--lp-tint-green);
+}
+
+/* ── Annotated agreement (AnnotatedAgreement.tsx) ── */
+.lp-anno {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  /* Room for the page's shadow before the panels. */
+  padding-bottom: clamp(40px, 6vw, 72px);
+  container-type: inline-size;
+}
+/* Fades in without the usual slide: only its shadow moves. */
+.lp-anno.lp-rv {
+  transform: none;
+}
+/* A sheet of paper lifted off the white page: a tight shadow at its edges, and two that fall well
+   below it. */
+.lp-anno-doc {
+  --anno-doc: 440px;
+  --anno-pad: clamp(24px, 4vw, 44px);
+  width: min(var(--anno-doc), 100%);
+  padding: var(--anno-pad);
+  border-radius: var(--lp-radius-inner);
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(34, 30, 25, 0.05),
+    0 2px 4px rgba(34, 30, 25, 0.05),
+    0 16px 32px -8px rgba(34, 30, 25, 0.12),
+    0 40px 64px -16px rgba(34, 30, 25, 0.2);
+}
+.lp-anno-title {
+  margin-bottom: 32px;
+  font-family: 'Instrument Serif Wide', serif;
+  font-size: clamp(20px, 2.4vw, 24px);
+  line-height: 1.1;
+}
+.lp-anno-terms {
+  display: grid;
+  gap: 30px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lp-anno-term {
+  position: relative;
+}
+.lp-anno-section {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.lp-anno-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 4px;
+}
+.lp-anno-value {
+  font-family: 'Instrument Serif Wide', serif;
+  font-size: clamp(28px, 3.2vw, 44px);
+  line-height: 1.1;
+}
+.lp-anno-label {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--lp-muted);
+}
+.lp-anno-lines {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.lp-anno-sigs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 40px;
+}
+.lp-anno-sig {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.18);
+  text-align: center;
+}
+.lp-anno-sig span {
+  display: inline-block;
+  font-family: 'Instrument Serif Wide', serif;
+  font-size: 22px;
+  font-style: italic;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+/* With room beside the page, each note moves out of it, on a line level with its section heading
+   that runs from a dot on the page's edge out to the edge of the panels below. */
+@media (min-width: 901px) {
+  .lp-anno-note {
+    position: absolute;
+    top: 10px;
+    right: calc(100% + var(--anno-pad));
+    width: calc((100cqw - var(--anno-doc)) / 2);
+    flex-direction: column;
+    flex-wrap: nowrap;
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--lp-faint);
+  }
+  .lp-anno-note::after {
+    content: '';
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--lp-ink);
+  }
+  .lp-anno-term:nth-child(even) .lp-anno-note {
+    right: auto;
+    left: calc(100% + var(--anno-pad));
+    align-items: flex-end;
+    text-align: right;
+  }
+  .lp-anno-term:nth-child(even) .lp-anno-note::after {
+    right: auto;
+    left: -4px;
+  }
+}
+/* Once the page is in, the notes come in one after another, then both cofounders sign. */
+@media (prefers-reduced-motion: no-preference) {
+  .lp-anno .lp-anno-note {
+    opacity: 0;
+    transition: opacity 0.6s ease;
+  }
+  .lp-anno.lp-rv-in .lp-anno-note {
+    opacity: 1;
+    transition-delay: 0.4s;
+  }
+  .lp-anno.lp-rv-in .lp-anno-term:nth-child(2) .lp-anno-note {
+    transition-delay: 0.6s;
+  }
+  .lp-anno.lp-rv-in .lp-anno-term:nth-child(3) .lp-anno-note {
+    transition-delay: 0.8s;
+  }
+  .lp-anno.lp-rv-in .lp-anno-term:nth-child(4) .lp-anno-note {
+    transition-delay: 1s;
+  }
+  .lp-anno.lp-rv-in .lp-anno-sig span {
+    animation: lpSgWrite 0.9s cubic-bezier(0.45, 0.1, 0.25, 1) 1.4s both;
+  }
+  .lp-anno.lp-rv-in .lp-anno-sig:last-child span {
+    animation-delay: 2s;
+  }
+  /* The page doesn't move: it starts flat, with only a thin edge, and its shadow spreads as the
+     reader scrolls, as if it were being lifted off a desk. The notes come in as it lifts. Browsers
+     without scroll-driven animations show the full shadow from the start. */
+  @supports (animation-timeline: view()) {
+    .lp-anno {
+      view-timeline: --lp-anno block;
+    }
+    .lp-anno-doc {
+      animation: lpAnnoLift linear both;
+      animation-timeline: --lp-anno;
+      animation-range: cover 15% cover 45%;
+    }
+    .lp-anno .lp-anno-note {
+      animation: lpAnnoNote linear both;
+      animation-timeline: --lp-anno;
+      animation-range: cover 22% cover 29%;
+    }
+    .lp-anno .lp-anno-term:nth-child(2) .lp-anno-note {
+      animation-range: cover 24% cover 31%;
+    }
+    .lp-anno .lp-anno-term:nth-child(3) .lp-anno-note {
+      animation-range: cover 26% cover 33%;
+    }
+    .lp-anno .lp-anno-term:nth-child(4) .lp-anno-note {
+      animation-range: cover 28% cover 35%;
+    }
+  }
+}
+@keyframes lpAnnoLift {
+  from {
+    box-shadow:
+      0 0 0 1px rgba(34, 30, 25, 0.1),
+      0 0 0 rgba(34, 30, 25, 0),
+      0 0 0 0 rgba(34, 30, 25, 0),
+      0 0 0 0 rgba(34, 30, 25, 0);
+  }
+}
+@keyframes lpAnnoNote {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── Agreement panels (AgreementPanels.tsx) ── */
+.lp-tall {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.lp-tall-panel {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 32px 14px;
+  border-radius: var(--lp-radius);
+  box-shadow: var(--lp-card-shadow);
+  color: #000;
+}
+/* Keeps the graphic and copy above the grain. */
+.lp-tall-panel > :not(.lp-feat-v2-grain) {
+  position: relative;
+}
+/* A fixed height, so the titles line up across the row however long the copy is. */
+.lp-tall-vis {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+}
+.lp-tall-panel .lp-bento-copy h3 {
+  font-size: clamp(22px, 1.8vw, 26px);
+}
+.lp-tall-panel .lp-bento-copy :is(h3, p) {
+  color: inherit;
+}
+.lp-tall-bars,
+.lp-tall-svg {
+  width: min(240px, 100%);
+}
+.lp-tall-svg text {
+  font-size: 10.5px;
+  fill: currentColor;
+}
+.lp-tall-svg .lp-tall-role {
+  font-size: 13px;
+}
+.lp-tall-deep {
+  fill: var(--tone-deep);
+}
+.lp-tall-soft {
+  fill: var(--tone-soft);
+}
+.lp-tall-light {
+  fill: var(--tone-light);
+}
+/* The bento's vesting chart, larger, with its greys darkened to show on the tinted panel. */
+.lp-tall-bars .lp-agv-cols {
+  height: 220px;
+  border-bottom-color: rgba(34, 34, 34, 0.2);
+}
+.lp-tall-bars .lp-agv-col.none {
+  background: rgba(34, 34, 34, 0.25);
+}
+.lp-tall-bars .lp-agv-col.cliff::before {
+  height: 214px;
+  border-left-color: currentColor;
+  font-size: 13px;
+  color: inherit;
+}
+.lp-tall-bars .lp-agv-axis {
+  gap: 4px;
+  font-size: 12px;
+  color: inherit;
+  text-align: center;
+  white-space: nowrap;
+}
+.lp-agv-share {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transform: translateY(50%);
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+}
+@media (max-width: 1000px) {
+  .lp-tall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .lp-tall {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Each graphic builds up in an order that explains it: vesting year by year and then the split, pay
+   and then spending, overlapping roles pulling apart and getting their names, one step leading to
+   the next. --lp-step counts 0–8 through that, and each piece comes in (--t, 0–1) as the count passes
+   its --i. Left alone it's 8, the finished graphic, which is what reduced motion gets. */
+@property --lp-step {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 8;
+}
+.lp-tall-piece,
+.lp-tall-link,
+.lp-tall-bars .lp-agv-share {
+  --t: clamp(0, var(--lp-step) - var(--i), 1);
+}
+.lp-tall-piece {
+  opacity: var(--t);
+  transform: translateY(calc((1 - var(--t)) * -10px));
+}
+.lp-tall-link {
+  transform: scaleY(var(--t));
+  transform-box: fill-box;
+  transform-origin: top;
+}
+/* The front circle and the gap it cuts move together. */
+.lp-tall-apart {
+  --t: clamp(0, var(--lp-step) / 4, 1);
+  transform: translateX(calc((1 - var(--t)) * (2 - var(--t)) * -22px));
+}
+/* Grown by height, not scale, so the cliff line and labels inside the bars don't stretch. */
+.lp-tall-bars .lp-agv-col {
+  --t: clamp(0, var(--lp-step) - var(--i) * 2, 1);
+  max-height: calc(var(--t) * 100%);
+}
+.lp-tall-bars .lp-agv-share {
+  --i: 7;
+  opacity: var(--t);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lp-tall-panel {
+    --lp-step: 0;
+  }
+  .lp-tall-panel.lp-rv-in {
+    animation: lpTallBuild 1.8s linear 0.2s both;
+  }
+}
+/* Plays once, when the panel scrolls into view. */
+@keyframes lpTallBuild {
+  from {
+    --lp-step: 0;
+  }
+  to {
+    --lp-step: 8;
+  }
+}
+
 /* ── How it works demos: each step's demo on a white card centred on the painting ── */
 .lp-fp {
   position: absolute;
@@ -1992,9 +2372,7 @@ body {
   border-radius: var(--lp-radius);
   /* On the white page, a hairline border and a soft shadow lift the card off it. */
   border: 1px solid #f0eeeb;
-  box-shadow:
-    0 1px 2px rgba(34, 30, 25, 0.04),
-    0 8px 24px rgba(34, 30, 25, 0.06);
+  box-shadow: var(--lp-card-shadow);
 }
 .lp-pw-card {
   display: flex;

@@ -267,6 +267,40 @@ describe('LandingPage', () => {
     expect(second).toHaveClass('lp-rv-in');
   });
 
+  it('shows the annotated agreement and its four panels as one block, with the bento hidden', () => {
+    renderPage();
+    const blocks = document.querySelectorAll('.lp-bento, .lp-anno, .lp-tall');
+    expect(Array.from(blocks, (el) => el.classList[0])).toEqual(['lp-anno', 'lp-tall']);
+    expect(
+      document.querySelectorAll('.lp-closeup > .lp-anno, .lp-closeup > .lp-tall'),
+    ).toHaveLength(2);
+    const values = document.querySelectorAll('.lp-anno-value');
+    expect(Array.from(values, (el) => el.textContent)).toEqual([
+      'Delaware',
+      'Both',
+      'Company',
+      '6 months',
+    ]);
+    const titles = document.querySelectorAll('.lp-tall-panel h3');
+    expect(Array.from(titles, (el) => el.textContent)).toEqual([
+      'Equity and vesting.',
+      'How money is handled.',
+      'Who does what.',
+      'When things slip.',
+    ]);
+    // A bar per year, with the cliff right after year 1's empty one.
+    const bars = document.querySelectorAll('.lp-tall .lp-agv-col');
+    expect(Array.from(bars, (el) => el.className)).toEqual([
+      'lp-agv-col none',
+      'lp-agv-col cliff',
+      'lp-agv-col',
+      'lp-agv-col',
+    ]);
+    // The chart is split between the cofounders.
+    const shares = document.querySelectorAll('.lp-agv-share');
+    expect(Array.from(shares, (el) => el.textContent)).toEqual(['60%', '40%']);
+  });
+
   it('shows the hero and closing headlines', () => {
     renderPage();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
