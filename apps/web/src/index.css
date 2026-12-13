@@ -24,9 +24,9 @@
   --color-mark: #e7efea;
   --color-thread: #eef1f6;
   --color-accent: #4e7068;
-  --color-kept-ink: #3d5e52;
+  --color-kept-ink: #3a7360;
   --color-needs: #e4d4d1;
-  --color-needs-ink: #8f4a4a;
+  --color-needs-ink: #a84a45;
   --color-notice: #efc3a8;
   --color-danger: #a8402f;
 
@@ -47,6 +47,8 @@
   --radius-dash: 9px;
   --radius-dash-inner: 6px;
   --shadow-dash-card: 0 1px 2px rgb(34 30 25 / 0.04), 0 8px 24px rgb(34 30 25 / 0.06);
+  /* A project page's bottom sheet: cast upward, so it stands off the white thread above it. */
+  --shadow-sheet: 0 -1px 3px rgb(0 0 0 / 0.04), 0 -12px 32px rgb(0 0 0 / 0.08);
 
   /*
    * Motion eases out (quick start, soft landing). Entrances stay under half a second; a highlight
@@ -59,6 +61,8 @@
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-rise: rise 360ms var(--ease-soft) both;
   --animate-fade: fade 260ms ease-out both;
+  /* A sent follow-up and what it answers appear in their place in the thread (ScreenThread). */
+  --animate-arrive: fade 480ms ease-out 120ms both;
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-progress: progress 1.9s var(--ease-soft) infinite;
   --animate-dot: dot 1.2s ease-in-out infinite;
@@ -142,10 +146,10 @@
   }
 }
 @utility pen-kept {
-  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%233d5e52' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%233a7360' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 @utility pen-needs {
-  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%23c85a32' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M1 92 C28 85 62 99 99 88' fill='none' stroke='%23dc5f32' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 
 /* Text selected for the Cherrytree Agent stays marked while focus is in the agent box. */
@@ -154,50 +158,80 @@
 }
 
 /*
- * A sent reply moves up into the thread (`reply` transition, AdvisorView) slowly, one side at a time,
- * while the Advisor works on its response: first what the Advisor said, then the reply. On the first
- * reply the screen's question shrinks into the thread's title; on a follow-up the page scrolls the
- * new exchange to the top (ScreenThread), so the thread with the earlier exchanges moves up as the
- * Advisor's answer and follow-up rise from the bottom box. Every piece looks the same in both places
- * (advisor/typography.ts), so it shows as it will in the thread and only moves, never fades; the
- * question shows as it was while it shrinks. The pinned header stays over the thread, and the rest
- * of the page changes at once.
+ * The first reply on a screen moves up into the thread (`reply` transition, AdvisorView) slowly,
+ * while the Advisor works on its response, and the screen's question shrinks into the thread's
+ * title. Every piece looks the same in both places (advisor/typography.ts), so it shows as it will
+ * in the thread and only moves, never fades; the question shows as it was while it shrinks. The
+ * pinned header stays over the thread, and the rest of the page changes at once. A follow-up reply
+ * doesn't travel: the bottom box clears, the page scrolls and the exchange fades in where it
+ * belongs (`animate-arrive`, ScreenThread).
  */
 @media (prefers-reduced-motion: no-preference) {
   html:active-view-transition-type(reply) {
     &::view-transition-group(advisor-thread),
     &::view-transition-group(advisor-question),
-    &::view-transition-group(advisor-followup-answer),
-    &::view-transition-group(advisor-followup),
-    &::view-transition-group(advisor-reply),
-    &::view-transition-group(advisor-followup-reply) {
+    &::view-transition-group(advisor-reply) {
       animation-duration: 1100ms;
       animation-timing-function: var(--ease-glide);
       animation-fill-mode: both;
     }
-    &::view-transition-group(advisor-reply),
-    &::view-transition-group(advisor-followup-reply) {
-      animation-delay: 700ms;
-    }
     &::view-transition-old(root),
     &::view-transition-old(advisor-thread),
-    &::view-transition-old(advisor-followup-answer),
-    &::view-transition-old(advisor-followup),
     &::view-transition-old(advisor-reply),
-    &::view-transition-old(advisor-followup-reply),
     &::view-transition-new(advisor-question) {
       animation: none;
       opacity: 0;
     }
     &::view-transition-new(root),
     &::view-transition-new(advisor-thread),
-    &::view-transition-new(advisor-followup-answer),
-    &::view-transition-new(advisor-followup),
     &::view-transition-new(advisor-reply),
-    &::view-transition-new(advisor-followup-reply),
     &::view-transition-old(advisor-question) {
       animation: none;
     }
+  }
+}
+
+/*
+ * A follow-up sent (`followup` transition, AdvisorView): the question and reply lift out of the
+ * bottom sheet into their gray card on the thread (`data-exchange` names both: the form before,
+ * the card after), and a fresh sheet rises from the bottom edge with the Advisor working in it.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(followup) {
+    & [data-exchange] {
+      view-transition-name: advisor-exchange;
+    }
+    & [data-sheet] {
+      view-transition-name: advisor-sheet;
+    }
+    &::view-transition-group(advisor-exchange),
+    &::view-transition-group(advisor-thread) {
+      animation-duration: 650ms;
+      animation-timing-function: var(--ease-glide);
+    }
+    &::view-transition-old(advisor-exchange),
+    &::view-transition-new(advisor-exchange) {
+      animation-duration: 650ms;
+      /* Each keeps its own height: the old reads as it was while the card grows round it. */
+      height: 100%;
+      object-fit: none;
+      object-position: top left;
+    }
+    &::view-transition-group(advisor-sheet) {
+      animation: none;
+    }
+    &::view-transition-old(advisor-sheet) {
+      animation: none;
+      opacity: 0;
+    }
+    &::view-transition-new(advisor-sheet) {
+      animation: sheet-up 500ms var(--ease-glide) 250ms both;
+    }
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
   }
 }
 

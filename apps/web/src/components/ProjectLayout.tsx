@@ -1,15 +1,12 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
-
 import { DISCLAIMER } from '../constants/project.ts';
 import BackToDashboard from './BackToDashboard.tsx';
-import BrandMark from './BrandMark.tsx';
 
 interface ProjectLayoutProps {
   children: ReactNode;
   /** Shown at the right of the header. */
   nav?: ReactNode;
-  /** Pinned at the bottom, above the disclaimer. */
+  /** Pinned at the bottom in a sheet, with the disclaimer under it. */
   footer?: ReactNode;
   /** The header stays at the top as the page scrolls, and the content fades out under it. */
   pinHeader?: boolean;
@@ -18,9 +15,11 @@ interface ProjectLayoutProps {
 /** The page's column: the header, the content and the bottom panel line up in it. */
 const COLUMN = 'mx-auto w-full max-w-310 px-6 sm:px-14';
 
+const DISCLAIMER_TEXT = 'text-center text-[0.6875rem] text-ink-faint';
+
 /**
- * Every project screen: the way back to the dashboard over the logo, the content, and the bottom panel
- * floating over it with the disclaimer under it.
+ * Every project screen: the way back to the dashboard, the content, and the bottom panel in a
+ * sheet attached to the bottom edge, with the disclaimer at its foot.
  */
 function ProjectLayout({ children, nav, footer, pinHeader = false }: ProjectLayoutProps) {
   return (
@@ -35,28 +34,29 @@ function ProjectLayout({ children, nav, footer, pinHeader = false }: ProjectLayo
         style={pinHeader ? { viewTransitionName: 'project-header' } : undefined}
       >
         <header className={`${COLUMN} flex items-center justify-between gap-4 pt-10 sm:pt-16`}>
-          <div className="flex flex-col items-start gap-3">
-            <BackToDashboard />
-            <Link
-              to="/dashboard"
-              aria-label="Cherrytree dashboard"
-              className="transition-opacity hover:opacity-75"
-            >
-              <BrandMark />
-            </Link>
-          </div>
+          <BackToDashboard />
           {nav}
         </header>
       </div>
-      <main className={`${COLUMN} flex flex-1 flex-col pt-8 pb-16`}>{children}</main>
-      <footer className="pointer-events-none sticky bottom-0">
-        {footer && <div className={`pointer-events-auto ${COLUMN}`}>{footer}</div>}
-        <p
-          className={`pointer-events-auto ${COLUMN} bg-paper py-2 text-center text-[0.6875rem] text-ink-faint`}
-        >
-          {DISCLAIMER}
-        </p>
-      </footer>
+      <main className={`${COLUMN} flex flex-1 flex-col pt-12 pb-16 sm:pt-20`}>{children}</main>
+      {footer ? (
+        // A sheet attached to the bottom edge, as wide as the page's column: it reaches out of the
+        // column by its own padding, so its text lines up with the thread's. Opaque, so replies
+        // scrolling under it stay hidden; its shadow lifts it off the page.
+        <footer className={`pointer-events-none sticky bottom-0 ${COLUMN}`}>
+          <div
+            data-sheet
+            className="pointer-events-auto -mx-4 rounded-t-2xl border border-b-0 border-dash-line bg-paper px-4 shadow-sheet sm:-mx-9 sm:px-9"
+          >
+            {footer}
+            <p className={`pt-2 pb-4 ${DISCLAIMER_TEXT}`}>{DISCLAIMER}</p>
+          </div>
+        </footer>
+      ) : (
+        <footer className="sticky bottom-0 bg-paper">
+          <p className={`${COLUMN} py-2 ${DISCLAIMER_TEXT}`}>{DISCLAIMER}</p>
+        </footer>
+      )}
     </div>
   );
 }

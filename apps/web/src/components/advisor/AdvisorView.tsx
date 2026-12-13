@@ -5,6 +5,7 @@ import AdvisorText from './AdvisorText.tsx';
 import AskView from './AskView.tsx';
 import BottomBox, { type BottomBoxContent } from './BottomBox.tsx';
 import DevTools from './DevTools.tsx';
+import LookBackView from './LookBackView.tsx';
 import ScreenThread from './ScreenThread.tsx';
 import SectionMenu from './SectionMenu.tsx';
 import StartDraftButton from '../draft/StartDraftButton.tsx';
@@ -13,7 +14,12 @@ import LeavePrompt from '../LeavePrompt.tsx';
 import ProjectLayout from '../ProjectLayout.tsx';
 import ErrorState from '../status/ErrorState.tsx';
 import ProjectSkeleton from '../status/ProjectSkeleton.tsx';
-import { ADVISOR_COMPLETE, ADVISOR_COPY, advisorErrorMessage } from '../../constants/advisor.ts';
+import {
+  ADVISOR_COMPLETE,
+  ADVISOR_COPY,
+  ADVISOR_MOVE_ON,
+  advisorErrorMessage,
+} from '../../constants/advisor.ts';
 import { SWITCH_STAGE_COPY } from '../../constants/draft.ts';
 import { useAdvisor } from '../../hooks/useAdvisor.ts';
 import { useAdvisorTurn } from '../../hooks/useAdvisorTurn.ts';
@@ -23,11 +29,16 @@ import { env } from '../../lib/env.ts';
 import {
   advisorProgress,
   advisorView,
+  askedQuestions,
   followupText,
   numberHighlights,
+  screenFor,
   threadReplies,
 } from '../../utils/advisorScreen.ts';
-import { withViewTransition } from '../../utils/viewTransition.ts';
+import { canViewTransition, withViewTransition } from '../../utils/viewTransition.ts';
+
+/** How long a sent follow-up's exchange takes to fade in (index.css `--animate-arrive`). */
+const FOLLOWUP_ARRIVE_MS = 600;
 
 /**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
@@ -44,6 +55,8 @@ function AdvisorView({ projectId }: { projectId: string }) {
   const [pen, setPen] = useState<{ turn: number; drawn: number } | null>(null);
   const [reply, setReply] = useState('');
   const [movedOn, setMovedOn] = useState<number | null>(null);
+  // An earlier screen opened from the section menu, read only.
+  const [lookBack, setLookBack] = useState<string | null>(null);
 
   if (advisor.status === 'loading') return <ProjectSkeleton />;
   if (advisor.status === 'error') {
@@ -107,6 +120,36 @@ function AdvisorView({ projectId }: { projectId: string }) {
   }
 
   const { screen, moving } = view;
+  const past =
+    lookBack !== null && lookBack !== screen.id ? screenFor(state, turns, lookBack) : null;
+  const openScreen = (screenId: string) => {
+    setLookBack(screenId === screen.id ? null : screenId);
+    window.scrollTo(0, 0);
+  };
+  const sectionMenu = (
+    <SectionMenu
+      sectionName={past?.sectionName ?? screen.sectionName}
+      progress={advisorProgress(state, past?.sectionName ?? screen.sectionName)}
+      questions={askedQuestions(state, screen.id)}
+      current={screen.id}
+      shown={past?.id ?? screen.id}
+      onOpen={openScreen}
+    />
+  );
+  if (past) {
+    // A reply still on its way isn't saved if the page is left from here either.
+    return (
+      <>
+        <LeavePrompt when={sending} message={ADVISOR_COPY.leaveWhileAnswering} />
+        <LookBackView
+          screen={past}
+          state={state}
+          nav={sectionMenu}
+          onBack={() => openScreen(screen.id)}
+        />
+      </>
+    );
+  }
   // This tab's turn shows until Firestore has it.
   const liveTurn =
     live && live.screen === screen.id && !turns.some((t) => t.index === live.index) ? live : null;
@@ -146,9 +189,20 @@ function AdvisorView({ projectId }: { projectId: string }) {
     setReply('');
     void send(screen.id, text, state.turnCount).then((ok) => !ok && setReply(text));
   };
+  // The first reply moves up into the thread; a follow-up's exchange lifts out of the bottom sheet
+  // into a card on the thread, or without view transitions fades in there (ScreenThread). The pen
+  // draws the highlights once it's in place.
   const submitWithTransition = () => {
     const index = state.turnCount;
-    void withViewTransition(submit, 'reply').then(() => setPen({ turn: index, drawn: 0 }));
+    const startPen = () => setPen({ turn: index, drawn: 0 });
+    if (screen.turns.length === 0) {
+      void withViewTransition(submit, 'reply').then(startPen);
+    } else if (canViewTransition()) {
+      void withViewTransition(submit, 'followup').then(startPen);
+    } else {
+      submit();
+      window.setTimeout(startPen, FOLLOWUP_ARRIVE_MS);
+    }
   };
 
   const followupBox = (
@@ -174,13 +228,24 @@ function AdvisorView({ projectId }: { projectId: string }) {
       kind: 'thinking',
       answer: highlightsIn ? (liveTurn?.answer ?? '') : '',
       replyMoving: live !== null && live.index !== pen?.turn,
+      reply: screen.turns.length > 0,
     };
   } else if (liveFollowup) {
     box = followupBox(liveFollowup.message, liveFollowup.id, liveFollowup.question, false);
   } else if (moving && last) {
+    // A move to the next section opens a screen of that section: the card says this one is done.
+    const nextScreen = state.screens.at(-1);
+    const nextSection =
+      moving.type === 'next_section'
+        ? state.sections.find((s) => s.id === nextScreen?.section)?.name
+        : undefined;
     box = {
       kind: 'moving',
       message: moving,
+      title: nextSection
+        ? ADVISOR_MOVE_ON.sectionDone(screen.sectionName)
+        : ADVISOR_MOVE_ON.questionDone,
+      button: ADVISOR_MOVE_ON.button,
       onNext: () =>
         void withViewTransition(() => {
           setMovedOn(last.index);
@@ -216,10 +281,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
               }}
             />
           )}
-          <SectionMenu
-            sectionName={screen.sectionName}
-            progress={advisorProgress(state, screen.sectionName)}
-          />
+          {sectionMenu}
         </div>
       }
       footer={

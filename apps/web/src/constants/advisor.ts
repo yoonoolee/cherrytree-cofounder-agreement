@@ -1,14 +1,22 @@
 import type { AgentErrorCode } from '../lib/agent.ts';
 
-/** The bottom box once a screen is covered; the button opens the next screen. */
+/** The card under the Advisor's last answer once a big question is covered; its button opens the next. */
 export const ADVISOR_MOVE_ON = {
-  text: "That's all we need here.",
-  button: 'Next',
+  sectionDone: (section: string) => `${section} is covered`,
+  questionDone: 'This question is covered',
+  saved: 'Your answers are saved',
+  button: 'Continue',
+};
+
+/** An earlier question opened from the section menu, read only. */
+export const ADVISOR_LOOK_BACK = {
+  note: 'An earlier question. You can read it, not change it.',
+  back: 'Back to current question',
 };
 
 export const ADVISOR_COPY = {
   replyPlaceholder: 'The more you share, the better. Just brain dump.',
-  followupPlaceholder: 'Say as much as you want.',
+  followupPlaceholder: 'Reply',
   /** Read to screen readers while the Advisor works on a reply (the screen shows dots). */
   thinking: 'Working on your answer',
   /** Asked before leaving while the Advisor answers: leaving cancels the reply, unsaved. */

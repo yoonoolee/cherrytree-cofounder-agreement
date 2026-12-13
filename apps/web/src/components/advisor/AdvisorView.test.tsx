@@ -147,6 +147,38 @@ describe('AdvisorView', () => {
     expect(screen.getByText('1 section remaining')).toBeInTheDocument();
   });
 
+  it('opens an earlier question from the section menu, read only, and goes back', () => {
+    const state = withScreen(
+      withDone(makeAdvisorState({ turnCount: 2 }), 'background_1'),
+      'background',
+      'Whose idea was the company?',
+    );
+    setData({
+      state,
+      turns: [
+        makeTurn(0, { message: makeMessage({ type: 'next_question', answer: 'Got it.' }) }),
+        makeTurn(1, { screen: 'screen_2', reply: 'Mine.', message: makeMessage() }),
+      ],
+    });
+    render(ui());
+    expect(
+      screen.getByRole('heading', { name: 'Whose idea was the company?' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How did you two meet?' }));
+
+    expect(screen.getByRole('heading', { name: 'How did you two meet?' })).toBeInTheDocument();
+    expect(screen.getByText('Got it.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to current question' }));
+    expect(
+      screen.getByRole('heading', { name: 'Whose idea was the company?' }),
+    ).toBeInTheDocument();
+  });
+
   it('streams a reply in place: highlights drawn one at a time, then the answer and follow-up', async () => {
     const stream = controlledStream(mocks.streamAdvisorTurn, [
       { type: 'green_highlight', highlight: { text: 'Oakland', start: 28, end: 35 } },
@@ -367,9 +399,13 @@ describe('AdvisorView', () => {
     expect(jumps).toHaveBeenCalledTimes(1);
     expect(jumps).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'instant' }));
 
-    // Inside the reply's view transition, which turns the jump into the thread moving up.
+    // A sent follow-up scrolls there gently while its exchange fades in.
     sendReply('Avery did.');
     expect(jumps).toHaveBeenCalledTimes(2);
+    expect(jumps).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+    expect(screen.getByText('Avery did.', { selector: 'p' }).closest('section')).toHaveClass(
+      'animate-arrive',
+    );
     await stream.release();
     vi.restoreAllMocks();
   });
@@ -436,14 +472,38 @@ describe('AdvisorView', () => {
     render(ui());
 
     expect(screen.getByText('Co-workers often make strong cofounders.')).toBeInTheDocument();
-    expect(screen.getByText("That's all we need here.")).toBeInTheDocument();
+    expect(screen.getByText('This question is covered')).toBeInTheDocument();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(
       screen.getByRole('heading', { name: 'Whose idea was the company?' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Co-workers often make strong cofounders.')).toBeNull();
+  });
+
+  it('names a covered section and the next one, without section progress', () => {
+    const move = makeMessage({
+      type: 'next_section',
+      question: 'What does each of you own?',
+      followupId: null,
+      answer: null,
+    });
+    setData({
+      state: withScreen(
+        withDone(makeAdvisorState({ turnCount: 1 }), 'background_1', 'background_2'),
+        'roles',
+        'What does each of you own?',
+      ),
+      turns: [makeTurn(0, { message: move })],
+    });
+    render(ui());
+
+    expect(screen.getByText('Background is covered')).toBeInTheDocument();
+    expect(screen.getByText('Your answers are saved')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('heading', { name: 'What does each of you own?' })).toBeInTheDocument();
   });
 
   it('shows sources collapsed under the follow-up, only as http(s) links', () => {

@@ -4,6 +4,7 @@ import type { AdvisorMessage, AdvisorState } from '@cherrytree/shared';
 import AdvisorText from './AdvisorText.tsx';
 import MarkedText, { NumberTag, type Pen } from './MarkedText.tsx';
 import { ADVISOR_TEXT, REPLY_TEXT } from './typography.ts';
+import { canViewTransition } from '../../utils/viewTransition.ts';
 import {
   followupText,
   type AdvisorScreen,
@@ -23,37 +24,42 @@ interface ScreenThreadProps {
   numberOf: (followupId: string) => number | undefined;
 }
 
+/** Where the page scrolls to so `section` sits at its scroll margin, under the pinned header. */
+function latestTop(section: HTMLElement): number {
+  return (
+    section.getBoundingClientRect().top +
+    window.scrollY -
+    parseFloat(getComputedStyle(section).scrollMarginTop)
+  );
+}
+
+const SCROLL_UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
+
 /** Every block in the thread (question, answers, follow-ups, replies) is this far apart. */
 const GAP = 'flex flex-col gap-6';
+
+const EXCHANGE_CARD =
+  '-mx-4 rounded-dash border border-dash-line bg-dash-surface px-4 py-6 sm:-mx-9 sm:px-9 sm:py-7';
+
+/** Above the latest exchange: hidden while the page is pinned to it, faded in on scrolling up. */
+const EARLIER = 'transition-opacity duration-300 in-data-pinned:opacity-0';
 
 /** What the Advisor said and asked before the reply below it, moved up from the bottom box. */
 function AnsweredQuestion({
   message,
   text,
   highlight,
-  arriving,
 }: {
   message: AdvisorMessage;
   text: string | null;
   /** The numbered highlight the follow-up asks about; its number is green once it is settled. */
   highlight: NumberedHighlight | undefined;
-  /** Just answered: the answer and question move up into place from the bottom box (BottomBox). */
-  arriving: boolean;
 }) {
   return (
     <>
-      {message.answer && (
-        <AdvisorText
-          text={message.answer}
-          className={ADVISOR_TEXT}
-          style={arriving ? { viewTransitionName: 'advisor-followup-answer' } : undefined}
-        />
-      )}
+      {message.answer && <AdvisorText text={message.answer} className={ADVISOR_TEXT} />}
       {text && (
-        <div
-          className={`flex items-start ${ADVISOR_TEXT}`}
-          style={arriving ? { viewTransitionName: 'advisor-followup' } : undefined}
-        >
+        <div className={`flex items-start ${ADVISOR_TEXT}`}>
           {highlight && <NumberTag number={highlight.number} kept={!highlight.open} large />}
           <AdvisorText text={text} />
         </div>
@@ -83,9 +89,22 @@ function ScreenThread({
   // Like a chat: each new exchange after the first goes up to where the screen's question sits,
   // under the pinned header, and the earlier ones scroll on under it.
   const latest = replies.length > 1 ? (replies.at(-1)?.index ?? null) : null;
+  // With view transitions the sent exchange travels into place itself (`followup`, index.css), so
+  // the page jumps under it; without them the page glides there while the exchange fades in.
+  const glide = latest !== null && latest === sending && !canViewTransition();
   // The latest exchange stops where the question sits at the top of the page (its scroll margin),
   // and the spacer under it adds the room the page below the thread (its padding and the bottom
-  // box) doesn't fill, so the bottom of the page brings it exactly there.
+  // box) doesn't fill, so the bottom of the page brings it exactly there. The page stays on it
+  // while anything around it settles (fonts loading, the bottom box changing), until the user
+  // scrolls up themselves. Until then the earlier exchanges (and the screen's question) are hidden
+  // (`data-pinned`), so the gap between the header and the latest exchange is empty rather than
+  // showing the answer before it; scrolling up fades them in.
+  const pinned = useRef(true);
+  const gliding = useRef(false);
+  const pin = (on: boolean) => {
+    pinned.current = on;
+    threadRef.current?.toggleAttribute('data-pinned', on && latest !== null);
+  };
   useLayoutEffect(() => {
     const thread = threadRef.current;
     const section = latestRef.current;
@@ -105,22 +124,71 @@ function ScreenThread({
         section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop);
       spacer.style.height = `${Math.max(0, top + window.innerHeight - contentEnd)}px`;
     };
+    const settle = () => {
+      fit();
+      if (pinned.current && !gliding.current) {
+        window.scrollTo({ top: latestTop(section), behavior: 'instant' });
+      }
+    };
+    const release = () => pin(false);
+    const releaseOnWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) release();
+    };
+    // A finger moving down the screen scrolls the page up.
+    let touchY = 0;
+    const touchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? 0;
+    };
+    const releaseOnTouch = (event: TouchEvent) => {
+      if ((event.touches[0]?.clientY ?? 0) > touchY) release();
+    };
+    // Keys that scroll the page up, outside a text field (typing a reply keeps the page in place).
+    const releaseOnKey = (event: KeyboardEvent) => {
+      const field = event.target instanceof HTMLElement && event.target.closest('textarea, input');
+      if (!field && SCROLL_UP_KEYS.has(event.key)) release();
+    };
     fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    pin(pinned.current);
+    window.addEventListener('resize', settle);
+    window.addEventListener('keydown', releaseOnKey);
+    window.addEventListener('wheel', releaseOnWheel, { passive: true });
+    window.addEventListener('touchstart', touchStart, { passive: true });
+    window.addEventListener('touchmove', releaseOnTouch, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
+    observer?.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', settle);
+      window.removeEventListener('keydown', releaseOnKey);
+      window.removeEventListener('wheel', releaseOnWheel);
+      window.removeEventListener('touchstart', touchStart);
+      window.removeEventListener('touchmove', releaseOnTouch);
+      observer?.disconnect();
+    };
   });
-  // The page jumps there: on opening a screen, and when a reply is sent, inside the reply's view
-  // transition (AdvisorView), which turns the jump into the thread moving up.
+  // The page goes there on opening a screen and when a follow-up is sent.
   useLayoutEffect(() => {
     const section = latestRef.current;
     if (latest === null || latest === shownIndex.current || !section) return;
     shownIndex.current = latest;
-    const top =
-      section.getBoundingClientRect().top +
-      window.scrollY -
-      parseFloat(getComputedStyle(section).scrollMarginTop);
-    window.scrollTo({ top, behavior: 'instant' });
-  }, [latest]);
+    pinned.current = true;
+    threadRef.current?.toggleAttribute('data-pinned', true);
+    // A follow-up just sent scrolls there gently while its exchange fades in; opening jumps.
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const smooth = glide && !reduce;
+    window.scrollTo({ top: latestTop(section), behavior: smooth ? 'smooth' : 'instant' });
+    if (!smooth) return;
+    gliding.current = true;
+    const done = () => {
+      gliding.current = false;
+    };
+    window.addEventListener('scrollend', done, { once: true });
+    const fallback = window.setTimeout(done, 1000);
+    return () => {
+      window.removeEventListener('scrollend', done);
+      window.clearTimeout(fallback);
+      done();
+    };
+  }, [latest, glide]);
 
   return (
     <div
@@ -132,7 +200,7 @@ function ScreenThread({
       <AdvisorText
         text={screen.question}
         heading="h1"
-        className="w-fit text-[1.5rem] leading-[1.1] sm:text-[1.875rem]"
+        className={`w-fit text-[1.5rem] leading-[1.1] sm:text-[1.875rem] ${EARLIER}`}
         // Shrinks from AskView into the thread's title with the screen's first reply.
         style={
           replies[0]?.index === sending ? { viewTransitionName: 'advisor-question' } : undefined
@@ -144,29 +212,31 @@ function ScreenThread({
           const number = asked ? numberOf(asked) : undefined;
           const highlight = numbered.find((h) => h.number === number);
           const isLatest = reply.index === latest;
-          // The reply just sent moves up into its place (AdvisorView's `reply` transition): the
-          // first on a screen from AskView, a later one from the bottom box with what it answers.
+          // The reply just sent: the first on a screen moves up from AskView (AdvisorView's `reply`
+          // transition); a follow-up's exchange fades in where it belongs, with what it answers.
           const arriving = reply.index === sending;
+          const fadesIn = arriving && reply.answers !== null && !canViewTransition();
           return (
-            <section key={reply.index} ref={isLatest ? latestRef : undefined} className={GAP}>
+            <section
+              key={reply.index}
+              ref={isLatest ? latestRef : undefined}
+              // A follow-up's exchange is a gray card, reaching out of the column by its padding
+              // like the bottom sheet, so its text lines up with the thread's.
+              className={`${GAP} ${reply.answers ? EXCHANGE_CARD : ''} ${fadesIn ? 'animate-arrive' : ''} ${isLatest ? '' : EARLIER}`}
+              // The sent exchange: what the bottom sheet's form becomes (`followup`, index.css).
+              data-exchange={arriving && reply.answers ? '' : undefined}
+            >
               {reply.answers && (
                 <AnsweredQuestion
                   message={reply.answers}
                   text={asked ? followupText(state, asked) : null}
                   highlight={highlight}
-                  arriving={arriving}
                 />
               )}
               <p
                 className={`whitespace-pre-line ${REPLY_TEXT}`}
                 style={
-                  arriving
-                    ? {
-                        viewTransitionName: reply.answers
-                          ? 'advisor-followup-reply'
-                          : 'advisor-reply',
-                      }
-                    : undefined
+                  arriving && !reply.answers ? { viewTransitionName: 'advisor-reply' } : undefined
                 }
               >
                 <MarkedText segments={reply.segments} pen={pen} />

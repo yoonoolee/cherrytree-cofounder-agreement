@@ -30,7 +30,8 @@ export type AdvisorView =
 
 const MOVES: readonly AdvisorMessage['type'][] = ['next_question', 'next_section'];
 
-function screenFor(
+/** The screen `screenId` with its section's name and its turns, or null if there's none. */
+export function screenFor(
   state: AdvisorState,
   turns: readonly AdvisorTurn[],
   screenId: string,
@@ -72,6 +73,24 @@ export interface AdvisorProgress {
   /** Share of checklist items done or skipped, 0–1. */
   fraction: number;
   sections: { name: string; done: boolean; active: boolean }[];
+}
+
+/** A question asked so far, for looking back at it from the section menu. */
+export interface AskedQuestion {
+  id: string;
+  question: string;
+  /** Its section's name. */
+  section: string;
+}
+
+/** The screens opened so far, up to and including `currentId` (a next one waits for Next). */
+export function askedQuestions(state: AdvisorState, currentId: string): AskedQuestion[] {
+  const end = state.screens.findIndex((s) => s.id === currentId);
+  return state.screens.slice(0, end + 1).map((s) => ({
+    id: s.id,
+    question: s.question,
+    section: state.sections.find((section) => section.id === s.section)?.name ?? '',
+  }));
 }
 
 /** Progress over the live checklist, which grows as the Advisor adds items. */

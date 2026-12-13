@@ -11,4 +11,4 @@ export const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] sm:text-[1.625rem]';
  * A reply, in the thread and in both reply inputs. The gutter on its right is where the follow-up
  * input's send button sits; every reply keeps it, so it wraps the same as it did in the input.
  */
-export const REPLY_TEXT = 'pr-11.5 text-[1.1875rem] leading-[1.65] text-ink';
+export const REPLY_TEXT = 'pr-11.5 font-sans text-[1.1875rem] leading-[1.65] text-ink';
