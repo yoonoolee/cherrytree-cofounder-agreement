@@ -102,15 +102,15 @@
         },
         {
           "item": "Vesting schedule length",
-          "notes": "Each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. The standard, and Cherrytree's strong recommendation even if they lean toward something else, is four years (48 months) with a one-year cliff, vesting monthly after that."
+          "notes": "Each cofounder earns their shares over time, so someone who leaves early doesn't walk away with a full stake. Don't ask what vesting terms they want. Propose the standard as the plan, as a yes/no question: four years (48 months) with a one-year cliff, where 25% vests at the cliff and the rest vests monthly over the next 36 months. Most teams should just say yes. This one question covers the cliff and how often shares vest too. If they want a different structure, ask why, and accept it only for a strong, specific reason (for example, a cofounder committing for a fixed shorter term); otherwise recommend the standard again."
         },
         {
           "item": "Vesting cliff",
-          "notes": "Standard is 12 months. It must be shorter than the schedule."
+          "notes": "Covered by the vesting proposal: 12 months unless they change it. Don't ask about it separately. It must be shorter than the schedule."
         },
         {
           "item": "How often shares vest after the cliff",
-          "notes": "Monthly or quarterly. Standard is monthly."
+          "notes": "Covered by the vesting proposal: monthly unless they change it. Don't ask about it separately. The alternative is quarterly."
         },
         {
           "item": "Each cofounder's vesting start date",
