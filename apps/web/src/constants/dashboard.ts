@@ -33,6 +33,11 @@ export function agreementStage(draftStatus: DraftStatus | null): AgreementStage 
 export const SHARE_URL = 'https://cherrytree.app';
 /** How long "Link copied" shows before the label returns. */
 export const SHARE_COPIED_MS = 2000;
+/** The Refer a friend popup's words. */
+export const REFER_COPY = {
+  title: 'Refer a friend',
+  body: 'Know cofounders who need an agreement? Send them Cherrytree.',
+} as const;
 
 /** "Edited 3h ago", from when the project last changed (or was created). */
 export function editedLabel(project: ProjectWithId): string {

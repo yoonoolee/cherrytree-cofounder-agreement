@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { UserButton, useClerk } from '@clerk/react';
 
@@ -6,15 +6,10 @@ import { useUser } from '../hooks/useUser.ts';
 import ArrowButton from '../components/ArrowButton.tsx';
 import LogoMark from '../components/LogoMark.tsx';
 import PaymentModal from '../components/PaymentModal.tsx';
+import ReferDialog from '../components/ReferDialog.tsx';
 import ErrorState from '../components/status/ErrorState.tsx';
 import Skeleton from '../components/status/Skeleton.tsx';
-import {
-  AGREEMENT_STEPS,
-  SHARE_COPIED_MS,
-  SHARE_URL,
-  agreementStage,
-  editedLabel,
-} from '../constants/dashboard.ts';
+import { AGREEMENT_STEPS, agreementStage, editedLabel } from '../constants/dashboard.ts';
 import { PROJECT_LOAD_ERROR } from '../constants/project.ts';
 import { useNextSection } from '../hooks/useNextSection.ts';
 import { useProjects, type ProjectWithId } from '../hooks/useProjects.ts';
@@ -117,23 +112,8 @@ function DashboardPage() {
   } = useUser();
   const { openUserProfile } = useClerk();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-
-  // "Link copied" reverts to the label after a moment.
-  useEffect(() => {
-    if (!linkCopied) return;
-    const timer = setTimeout(() => setLinkCopied(false), SHARE_COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [linkCopied]);
-
-  const copyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(SHARE_URL);
-      setLinkCopied(true);
-    } catch {
-      // Clipboard access denied (permissions, insecure context): the label stays as it is.
-    }
-  };
+  const [showRefer, setShowRefer] = useState(false);
+  const closeRefer = useCallback(() => setShowRefer(false), []);
 
   const { projects, loading } = useProjects(currentUser, userMemberships, orgsLoaded, authLoading);
   const projectsLoading = authLoading || loading;
@@ -158,12 +138,9 @@ function DashboardPage() {
           <button onClick={() => openUserProfile()} className={NAV_LINK}>
             Billing
           </button>
-          <button onClick={() => void copyShareLink()} className={NAV_LINK}>
-            {linkCopied ? 'Link copied' : 'Refer a friend'}
+          <button onClick={() => setShowRefer(true)} className={NAV_LINK}>
+            Refer a friend
           </button>
-          <span role="status" className="sr-only">
-            {linkCopied ? 'Link to Cherrytree copied' : ''}
-          </span>
           <button onClick={openContactForm} className={NAV_LINK}>
             Contact
           </button>
@@ -234,6 +211,7 @@ function DashboardPage() {
       </main>
 
       {showPaymentModal && <PaymentModal onClose={() => setShowPaymentModal(false)} />}
+      {showRefer && <ReferDialog onClose={closeRefer} />}
     </div>
   );
 }

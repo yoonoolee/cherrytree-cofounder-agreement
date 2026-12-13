@@ -149,19 +149,37 @@ describe('DashboardPage', () => {
   });
 
   describe('Refer a friend', () => {
+    const openRefer = () => fireEvent.click(screen.getByRole('button', { name: 'Refer a friend' }));
+
+    it('opens a popup with the site link and nothing copied yet', () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+      renderDashboard();
+      openRefer();
+      const dialog = screen.getByRole('dialog', { name: 'Refer a friend' });
+      expect(dialog).toBeInTheDocument();
+      expect(dialog).toHaveTextContent('cherrytree.app');
+      expect(screen.getByRole('button', { name: 'Copy link' })).toHaveFocus();
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
     it('copies the site link, says so, then returns to its label', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal('navigator', { clipboard: { writeText } });
       renderDashboard();
+      openRefer();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Refer a friend' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
       });
       expect(writeText).toHaveBeenCalledWith('https://cherrytree.app');
-      expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+      // The label becomes a tick.
+      const copied = screen.getByRole('button', { name: 'Link copied' });
+      expect(copied).toHaveTextContent('');
+      expect(copied.querySelector('svg')).not.toBeNull();
       expect(screen.getByText('Link to Cherrytree copied')).toBeInTheDocument();
 
       act(() => vi.advanceTimersByTime(2000));
-      expect(screen.getByRole('button', { name: 'Refer a friend' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
     });
 
     it('keeps its label when the clipboard is unavailable', async () => {
@@ -169,10 +187,26 @@ describe('DashboardPage', () => {
         clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
       });
       renderDashboard();
+      openRefer();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Refer a friend' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
       });
-      expect(screen.getByRole('button', { name: 'Refer a friend' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    });
+
+    it('closes on ×, Escape and the backdrop', () => {
+      renderDashboard();
+      openRefer();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      openRefer();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      openRefer();
+      fireEvent.click(screen.getByRole('dialog').parentElement!);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
   });
 
