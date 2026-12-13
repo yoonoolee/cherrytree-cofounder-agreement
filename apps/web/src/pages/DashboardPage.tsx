@@ -150,8 +150,9 @@ function DashboardPage() {
         </nav>
       </header>
 
-      {/* Fills the window below the header, content centred, so the page fits without scrolling. */}
-      <main className="mx-auto flex w-full max-w-245 flex-1 flex-col justify-center px-6 py-14 sm:px-10">
+      {/* Starts about where centred content would sit, but from the top: the cards load after the
+          heading and grow downward, so nothing above them jumps when they arrive. */}
+      <main className="mx-auto flex w-full max-w-245 flex-1 flex-col px-6 pt-[max(3.5rem,calc(50dvh-18rem))] pb-14 sm:px-10">
         <div className="mb-10 animate-rise text-center">
           <h1 className={`${CARD_HEADING} text-[clamp(36px,5vw,60px)] leading-[1.05]`}>
             {current || projectsLoading
