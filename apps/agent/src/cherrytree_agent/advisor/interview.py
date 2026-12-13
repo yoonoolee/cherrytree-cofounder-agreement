@@ -50,11 +50,16 @@ def initial_state() -> AdvisorState:
 
 
 def render_guides() -> str:
-    """Every section's guide and its items' notes, for the system prompt."""
+    """Every section's guide and its items' notes and tips, for the system prompt."""
     parts = ["# Section guides"]
     for number, section in enumerate(INTERVIEW.sections, start=1):
         parts.append(f"## Section {number}: {section.name} [id: {section.id}]\n\n{section.guide}")
-        items = [f"- {item.item}: {item.notes}" for item in section.checklist if item.notes]
+        items = [
+            f"- {item.item}: {' '.join(filter(None, [item.notes, tips]))}"
+            for item in section.checklist
+            if item.notes or item.tips
+            for tips in [item.tips and f"If they ask or seem unsure: {item.tips}"]
+        ]
         if items:
             parts.append("Checklist notes:\n" + "\n".join(items))
     return "\n\n".join(parts)

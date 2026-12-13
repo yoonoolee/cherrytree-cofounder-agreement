@@ -49,31 +49,24 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
 ];
 
 /**
- * A plan card on the marketing pages (LandingPage, PricingPage). Note the copy differs from
- * `PRICING_PLANS` above (the in-app purchase/upgrade tiers): Bootstrapped/Scale vs
- * Starter/Pro, and the feature lists.
+ * A plan card on the marketing pages (LandingPage, PricingPage, `PlanCards`). Its copy differs from
+ * `PRICING_PLANS` above (the in-app purchase/upgrade tiers): Bootstrapped/Scale vs Starter/Pro,
+ * and the feature lists.
  */
 export interface MarketingPlan {
   tier: string;
-  /** `$…` or `Custom`; PricingPage renders the sign in its own span. */
+  /** `$…`, shown as a one-time price, or `Custom` for the quote-based tier. */
   price: string;
-  period: string;
-  desc: string;
   features: readonly string[];
   cta: string;
-  ctaStyle: 'ghost' | 'filled' | 'solid';
-  badge?: string;
-  featured?: boolean;
-  /** Contact sales opens the Tally form instead of the dashboard. */
-  enterprise?: boolean;
+  /** The CTA opens the contact form instead of the dashboard. */
+  contactSales?: boolean;
 }
 
 export const MARKETING_PLANS: readonly MarketingPlan[] = [
   {
     tier: 'Bootstrapped',
     price: '$200',
-    period: 'One-time payment',
-    desc: 'Ideal for early-stage or bootstrapped teams that need to move fast and start building now.',
     features: [
       'Expert-designed survey',
       'Comprehensive agreements',
@@ -82,14 +75,10 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
       'Up to 5 collaborators',
     ],
     cta: 'Get started',
-    ctaStyle: 'ghost',
   },
   {
     tier: 'Scale',
     price: '$2,000',
-    period: 'One-time payment',
-    badge: 'Most popular',
-    desc: 'Built for funded teams that need deeper control, greater detail, and stronger foundations.',
     features: [
       'Everything in Bootstrapped',
       'Final attorney review',
@@ -98,14 +87,10 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
       'Priority support',
     ],
     cta: 'Get started',
-    ctaStyle: 'filled',
-    featured: true,
   },
   {
     tier: 'Enterprise',
     price: 'Custom',
-    period: 'Contact for volume pricing',
-    desc: "Running a fund or accelerator and want to deploy in bulk? We'll set you up.",
     features: [
       'Everything in Scale, for your cohort',
       'Cohort dashboard and progress tracking',
@@ -113,7 +98,6 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
       'Dedicated account support',
     ],
     cta: 'Contact sales',
-    ctaStyle: 'solid',
-    enterprise: true,
+    contactSales: true,
   },
 ];

@@ -139,7 +139,11 @@ describe('DashboardPage', () => {
       renderDashboard();
       expect(screen.queryByRole('button', { name: 'Newsletter' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Contact' }));
-      expect(openPopup).toHaveBeenCalledWith('2EEB99', { layout: 'modal', width: 700 });
+      expect(openPopup).toHaveBeenCalledWith('2EEB99', {
+        layout: 'modal',
+        width: 700,
+        hideTitle: true,
+      });
       Reflect.deleteProperty(window, 'Tally');
     });
   });

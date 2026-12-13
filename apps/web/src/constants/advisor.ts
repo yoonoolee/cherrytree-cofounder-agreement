@@ -2,18 +2,15 @@ import type { AgentErrorCode } from '../lib/agent.ts';
 
 /** The bottom box once a screen is covered; the button opens the next screen. */
 export const ADVISOR_MOVE_ON = {
-  text: "That's all we need here. Click Next to continue.",
+  text: "That's all we need here.",
   button: 'Next',
 };
 
 export const ADVISOR_COPY = {
   replyPlaceholder: 'The more you share, the better. Just brain dump.',
   followupPlaceholder: 'Say as much as you want.',
-  selectHint: 'Select to ask',
-  btwPlaceholder: 'Ask a question…',
-  /** Read to screen readers while the Advisor works on a reply or a btw (the screen shows dots). */
+  /** Read to screen readers while the Advisor works on a reply (the screen shows dots). */
   thinking: 'Working on your answer',
-  btwThinking: 'Looking into it',
   /** Asked before leaving while the Advisor answers: leaving cancels the reply, unsaved. */
   leaveWhileAnswering:
     "The Advisor is still answering. If you leave now, what you just sent won't be saved. Leave anyway?",
@@ -35,7 +32,7 @@ export function advisorErrorMessage(
 ): string {
   switch (code) {
     case 'temporary':
-      return 'Something went wrong. Your message is still here. Try again.';
+      return 'Something went wrong. Your message is still here. Send it again.';
     case 'refusal':
       return "I couldn't respond to that. Try rephrasing your message.";
     case 'stale':

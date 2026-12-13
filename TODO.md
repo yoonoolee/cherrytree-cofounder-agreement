@@ -28,8 +28,8 @@ Outstanding tasks for the Cherrytree platform.
 
 ### Dev-only test shortcuts
 
-- [ ] The interview's **Skip to the end** button is for testing on localhost and dev only. It shows only in dev builds (`env.devTools`), and its agent endpoint returns 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
-- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts`, `UseLatestInterview.tsx` and its line in `AdvisorView.tsx`.
+- [ ] The interview's **Skip to the end** and **Reset** buttons (`DevTools.tsx`) are for testing on localhost and dev only. They show only in dev builds (`env.devTools`), and their agent endpoints return 404 unless `DEV_TOOLS=true` (set only in `apps/agent/.env.cherrytree-cofounder-agree-dev`). Keep `DEV_TOOLS` out of the prod agent settings.
+- [ ] **Use latest interview** button (ad hoc, for writing the interview content): moves a project's interview onto the edited `interview.json`, keeping its answers. Dev and local only, behind the same `DEV_TOOLS` / `env.devTools` gates. Delete when the content is done: `apps/agent/src/cherrytree_agent/devtools/`, its `/advisor/upgrade` route in `main.py`, `upgradeInterview` in `apps/web/src/lib/agent.ts` and its button in `DevTools.tsx`.
 
 ### Stripe go-live (prod is on test mode today)
 
@@ -54,7 +54,7 @@ Anyone with Firebase CLI auth can run `firebase deploy --project cherrytree-cofo
 
 ### Prerender the marketing pages
 
-Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/attorney`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
+Crawlers and link-preview bots that don't run JavaScript see `index.html`'s defaults (title, description, canonical, og:*) on every route; `usePageMeta` only fixes them for browsers. Prerender the public routes (`/`, `/pricing`, `/about`, `/contact`, `/privacy`, `/terms`) to static HTML at build time so each serves its own meta tags and content.
 
 ---
 
@@ -81,7 +81,7 @@ Each file already has small, made-up sample data in its real format, so everythi
 
 - [ ] **Interview:** `content/interview.json` has all 8 phases. Review the wording.
 - [ ] **Keep existing interviews on the latest `interview.json`** (before launch): when the template changes, update every project's copy of it, keeping the answers recorded so far. Record the version each project's copy is on (like the draft's `templateVersion`). Needs: a stable `id` per item in `interview.json`, so a reworded item keeps its answer (matching on wording loses it); a server-side update run on deploy; and a decision on interviews that have ended or already have a draft. Replaces the ad hoc **Use latest interview** dev button.
-- [ ] **Advisor system prompt and tool descriptions:** `prompts/advisor.md`, `tools/checklist.py`. Being reviewed; check the tone and wording.
+- [ ] **Advisor system prompt:** `prompts/advisor.md` (its Response format section documents the checklist updates). Being reviewed; check the tone and wording.
 - [ ] **RAG content and store:** `content/rag_seed.json`. Sample: 5 chunks. Choose the vector store; it loads the same chunks.
 - [ ] **Agreement template:** `content/agreement-template.md`. Sample: a short generic two-founder agreement, 14 sections.
 - [ ] **Drafting and Review system prompts:** `prompts/drafting.md`, `prompts/review.md`, `prompts/editing.md`, Claude's drafts; review the instructions and tone.
@@ -90,10 +90,27 @@ Each file already has small, made-up sample data in its real format, so everythi
 - [ ] **State-specific rules** (non-compete by state, LLC vs C-corp language). Parking lot; where they load is not designed yet.
 
 - [ ] **Agent service deploy (Phase 7):** in prod (where the `agent-service` account and its two project roles exist), `draftDocument`'s Cloud Run invoker binding for `agent-service` (its first deploy failed to set it and the next skipped it as unchanged; a deploy that changes the function sets it), the Drafting job setup (`apps/agent/README.md` → Drafting job: queue, `cloud-tasks` account, grants, `ANTHROPIC_API_KEY` and Langfuse secrets from a prod Langfuse project) and `apps/agent/.env.cherrytree-cofounder-agreement`; a CI deploy of the service (dev deploys with `npm run deploy:agent:dev`); `VITE_AGENT_URL` (the prod Cloud Run URL) in the `deploy-prod` workflow, and that URL in the hosting CSP `connect-src` in `firebase.json`.
-- [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 - [ ] Dashboard card progress is fixed at 0% (`PROJECT_PROGRESS_PERCENT`, `apps/web/src/pages/DashboardPage.tsx`). Derive it from the agent conversation.
 - [ ] Pro upgrade entry point in the agent UI: a Starter → Pro upgrade with the Pro waitlist form (`ProWaitlistForm`, today only in `PaymentModal`).
-- [ ] Marketing copy still describes the survey and inviting cofounders as collaborators (`LandingPage`, `PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
+- [ ] **Status while the Advisor is slow:** the bottom box shows only dots until the answer starts, and a reply that hears nothing for 20 seconds fails with "Something went wrong" (`STREAM_IDLE_MS` in `apps/web/src/lib/agent.ts`). Show a short status line after about 5 seconds of dots (e.g. "Still working on it…"), so the wait doesn't feel like silence. Copy goes in `constants/advisor.ts`.
+- [ ] Marketing copy still describes the survey, the equity calculator and inviting cofounders as collaborators (`PricingPage`, `constants/pricing.ts`). Rewrite for the agent product.
+
+### Evals
+
+Each eval replays real interviews (from Langfuse traces) and settles one decision. None exists yet.
+
+- [ ] **Tool result clearing: cost with and without it.** The Advisor clears old tool results once a request passes 200k input tokens, keeping the last 10 tool uses and clearing at least 50k (`advisor/config.py`). Each clearing is a `clear_tool_results` step under `call_model` in Langfuse, each compaction a `compact` step. Replay long interviews with clearing off, and at other thresholds, and compare the total cost (cache reads and the cache rewrite after each clearing) and the answers. Decide: keep clearing or turn it off; if kept, retune (re-run searches mean clear later or keep more; costly rewrites mean clear more at once).
+- [ ] **Advisor effort: medium vs low.** Thinking takes most of the wait before the first highlight (about 6.5s of 7.5s in a measured turn). Compare answer quality and the wait at `effort="low"` (`advisor/config.py`). Decide: switch to low if quality holds.
+
+### Build only if testing shows a need
+
+The model handles each of these today. Build one only when Langfuse traces, evals or tests show it failing.
+
+- [ ] **Contradictions between answers:** the Advisor catches them from its prompt and the checklist answers in its input. If traces show misses, add a prompt rule first, a separate check only if that fails.
+- [ ] **Date arithmetic** (vesting cliffs, filing windows): the model works dates out itself. If traces show wrong dates, add a small deterministic date tool.
+- [ ] **Web search filtering failures:** web search runs code that Opus writes to filter the results, and that code sometimes fails, leaving it with little to go on. Each failure is a `web_search` step at level WARNING in Langfuse (filter observations by name and level). If they are frequent, set `"allowed_callers": ["direct"]` on the tool in `tools/registry.py`: full results, no code step, more tokens.
+- [ ] **Equity split totals:** the model is relied on to notice a split that doesn't add up to 100%. If one slips through, store the split as numbers in the checklist answer and validate it in `advisor/working_state.py`, so a bad total makes the model write the response again like any other `MessageError`.
+- [ ] **Draft job stuck after a crash on its last attempt:** if the Cloud Run instance dies (e.g. out of memory) during the last of the 3 attempts, nothing marks the job `failed`, so the status screen keeps spinning with no retry. Rare (needs three failed attempts); the Phase 7 alert on `draft_job_failed` logs covers the attempts before it. Fix if it shows up: record when the job last changed status and let a start after the dispatch deadline take over.
 
 ---
 

@@ -28,7 +28,6 @@ const item = {
 const message = {
   type: 'followup',
   question: null,
-  context: null,
   followupId: 'f_idea',
   answer: null,
   sources: [],
@@ -78,25 +77,15 @@ describe('interviewSchema', () => {
 describe('advisorTurnSchema', () => {
   const base = { index: 0, uid: 'user_1', screen: 'screen_1', traceId: null };
 
-  it('accepts a turn and a btw', () => {
+  it('accepts a reply with its highlights and message', () => {
     const turn = {
       ...base,
-      kind: 'turn',
       reply: "We're splitting 50/50.",
       greenHighlights: [{ text: '50/50', start: 17, end: 22 }],
       message,
       createdAt: timestamp,
     };
-    const btw = {
-      ...base,
-      kind: 'btw',
-      quote: '50/50',
-      question: 'Is that common?',
-      message: { type: 'answer', text: 'Yes, for two founders.', sources: [] },
-      createdAt: timestamp,
-    };
     expect(advisorTurnSchema.parse(turn)).toEqual(turn);
-    expect(advisorTurnSchema.parse(btw)).toEqual(btw);
   });
 
   it('rejects an unknown message type', () => {
@@ -107,20 +96,27 @@ describe('advisorTurnSchema', () => {
 describe('advisorOutputSchema as JSON Schema', () => {
   it('requires every message property, so structured output keeps the streaming order', () => {
     const jsonSchema = z.toJSONSchema(advisorMessageSchema);
-    expect(jsonSchema.required).toEqual([
-      'type',
-      'question',
-      'context',
-      'followupId',
-      'answer',
-      'sources',
-    ]);
+    expect(jsonSchema.required).toEqual(['type', 'question', 'followupId', 'answer', 'sources']);
     expect(Object.keys(jsonSchema.properties ?? {})).toEqual(jsonSchema.required);
   });
 
-  it('takes a turn message or a btw answer', () => {
-    expect(advisorOutputSchema.parse({ message }).message).toEqual(message);
-    const answer = { type: 'answer', text: 'Yes.', sources: [] };
-    expect(advisorOutputSchema.parse({ message: answer }).message).toEqual(answer);
+  it('takes highlights and follow-ups, the message, then checklist updates', () => {
+    const followup = { id: 'f_1', text: 'Which state?', highlight: 'Acme' };
+    const update = {
+      op: 'status',
+      id: 'company_1',
+      section: null,
+      text: null,
+      status: 'done',
+      answer: 'Acme',
+    };
+    const output = { greenHighlights: ['Acme'], followups: [followup], message, updates: [update] };
+    expect(advisorOutputSchema.parse(output)).toEqual(output);
+    expect(Object.keys(z.toJSONSchema(advisorOutputSchema).properties ?? {})).toEqual([
+      'greenHighlights',
+      'followups',
+      'message',
+      'updates',
+    ]);
   });
 });

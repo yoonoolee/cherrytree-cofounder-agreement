@@ -2,37 +2,35 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
 import { usePageMeta } from '../hooks/usePageMeta.ts';
-import { useEnterpriseCardHeight } from '../hooks/useEnterpriseCardHeight.ts';
-import { useTypewriter } from '../hooks/useTypewriter.ts';
 import MarketingNav from '../components/MarketingNav.tsx';
 import MarketingFooter from '../components/MarketingFooter.tsx';
-import MarketingGrain from '../components/MarketingGrain.tsx';
+import PlanCards from '../components/PlanCards.tsx';
+import ProtectCta from '../components/ProtectCta.tsx';
+import ScrollLitStatement from '../components/ScrollLitStatement.tsx';
 import FaqList, { type Faq } from '../components/FaqList.tsx';
 import { goToDashboard } from '../utils/goToDashboard.ts';
 import { MARKETING_PLANS } from '../constants/pricing.ts';
 
 interface CompareRow {
   label: string;
-  /** Bootstrapped / Scale / Enterprise */
-  b: boolean;
-  s: boolean;
-  e: boolean;
+  /** Whether each plan includes it, in `MARKETING_PLANS` order (Bootstrapped, Scale, Enterprise). */
+  included: readonly boolean[];
 }
 
 const COMPARE_ROWS: readonly CompareRow[] = [
-  { label: 'Equity & vesting schedules', b: true, s: true, e: true },
-  { label: 'Roles & responsibilities', b: true, s: true, e: true },
-  { label: 'Intellectual property', b: true, s: true, e: true },
-  { label: 'Decision-making & voting', b: true, s: true, e: true },
-  { label: 'Non-compete & exit clauses', b: true, s: true, e: true },
-  { label: 'Email support', b: true, s: true, e: true },
-  { label: 'Priority support', b: false, s: true, e: true },
-  { label: 'Attorney review', b: false, s: true, e: true },
-  { label: 'Cofounder coaching', b: false, s: true, e: true },
-  { label: 'Dedicated account manager', b: false, s: false, e: true },
-  { label: 'Bulk licensing', b: false, s: false, e: true },
-  { label: 'Branded experience', b: false, s: false, e: true },
-  { label: 'Cohort dashboard', b: false, s: false, e: true },
+  { label: 'Equity & vesting schedules', included: [true, true, true] },
+  { label: 'Roles & responsibilities', included: [true, true, true] },
+  { label: 'Intellectual property', included: [true, true, true] },
+  { label: 'Decision-making & voting', included: [true, true, true] },
+  { label: 'Non-compete & exit clauses', included: [true, true, true] },
+  { label: 'Email support', included: [true, true, true] },
+  { label: 'Priority support', included: [false, true, true] },
+  { label: 'Attorney review', included: [false, true, true] },
+  { label: 'Cofounder coaching', included: [false, true, true] },
+  { label: 'Dedicated account manager', included: [false, false, true] },
+  { label: 'Bulk licensing', included: [false, false, true] },
+  { label: 'Branded experience', included: [false, false, true] },
+  { label: 'Cohort dashboard', included: [false, false, true] },
 ];
 
 const FAQS: readonly Faq[] = [
@@ -58,16 +56,57 @@ const FAQS: readonly Faq[] = [
   },
 ];
 
-function Check({ on }: { on: boolean }) {
-  if (!on) return <span className="lp-ppt-dash">—</span>;
-  return <span className="lp-ppt-check">✓</span>;
+function Cell({ included }: { included: boolean }) {
+  if (included)
+    return (
+      <span className="lp-ppt-check" aria-label="Included">
+        ✓
+      </span>
+    );
+  return (
+    <>
+      <span className="lp-ppt-none" aria-hidden="true">
+        —
+      </span>
+      <span className="lp-sr-only">Not included</span>
+    </>
+  );
+}
+
+/** Every row of the compare table in one list, a column per plan. */
+function CompareTable() {
+  return (
+    <div className="lp-ppt-card">
+      <table className="lp-ppt-table">
+        <thead>
+          <tr>
+            <th className="lp-ppt-feature-col">
+              <span className="lp-sr-only">Feature</span>
+            </th>
+            {MARKETING_PLANS.map((plan) => (
+              <th key={plan.tier}>{plan.tier}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {COMPARE_ROWS.map((row) => (
+            <tr key={row.label} className="lp-ppt-row">
+              <td className="lp-ppt-label">{row.label}</td>
+              {row.included.map((included, i) => (
+                <td key={MARKETING_PLANS[i]!.tier}>
+                  <Cell included={included} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function PricingPage() {
   const navigate = useNavigate();
-  // Protect CTA: types "and your peace of mind." on an infinite loop — type out,
-  // hold, clear, and after a slight pause type it out again.
-  const typedProtect = useTypewriter('and your peace of mind.', { charDelay: 46, holdDelay: 2200 });
 
   usePageMeta({
     path: '/pricing',
@@ -100,153 +139,45 @@ function PricingPage() {
 
   const goDash = () => goToDashboard(navigate);
 
-  const pricingCardRefs = useEnterpriseCardHeight();
-
   return (
-    <div className="lp" style={{ minHeight: '100vh' }}>
-      <MarketingGrain />
+    <div className="lp lp-has-curtain" style={{ minHeight: '100vh' }}>
       <MarketingNav />
 
-      {/* Hero */}
-      <section className="lp-pricing-pg-hero">
-        <div className="lp-overline">Pricing</div>
-        <h1 className="lp-pricing-pg-h1">Founder-friendly pricing.</h1>
-        <p className="lp-pricing-pg-sub">
-          Choose the plan that's right for your team. No subscriptions, no surprises.
-        </p>
-      </section>
+      {/* Raised page layer with a rounded bottom that scrolls up to reveal the footer. */}
+      <div className="lp-curtain">
+        {/* Hero: the title stays put while the sheet below, led by the plan cards, slides up over it. */}
+        <section className="lp-pricing-pg-hero lp-hero-pinned">
+          <h1 className="lp-pricing-pg-h1">Vest assured.</h1>
+        </section>
 
-      {/* Cards */}
-      <section className="lp-pricing-pg-cards-wrap">
-        <div className="lp-pricing-grid">
-          {MARKETING_PLANS.map((p, i) => (
-            <div
-              key={i}
-              ref={(el) => {
-                pricingCardRefs.current[i] = el;
-              }}
-              className={`lp-pricing-card${p.featured ? ' featured' : ''}`}
-            >
-              {p.badge && <div className="lp-pricing-badge">{p.badge}</div>}
-              <div className="lp-pricing-tier">{p.tier}</div>
-              <div className="lp-pricing-price">
-                {p.price.startsWith('$') ? (
-                  <>
-                    <span>$</span>
-                    {p.price.slice(1)}
-                  </>
-                ) : (
-                  p.price
-                )}
-              </div>
-              <div className="lp-pricing-period">{p.period}</div>
-              <div className="lp-pricing-divider" />
-              <p className="lp-pricing-desc">{p.desc}</p>
-              <ul className="lp-pricing-features">
-                {p.features.map((f, j) => (
-                  <li key={j} className="lp-pricing-feat">
-                    <span className="lp-pf-check">
-                      <svg viewBox="0 0 8 8" fill="none">
-                        <path
-                          d="M1.5 4l2 2 3-3"
-                          stroke={p.featured ? '#6a9e8a' : '#4B7263'}
-                          strokeWidth="1.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <button
-                className={`lp-pricing-cta ${p.ctaStyle}`}
-                onClick={() =>
-                  p.enterprise
-                    ? window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 })
-                    : goDash()
-                }
-              >
-                {p.cta}
-              </button>
+        <div className="lp-sheet">
+          <section className="lp-pricing-pg-cards-wrap">
+            <PlanCards onStart={goDash} />
+          </section>
+
+          <section className="lp-pricing-pg-compare">
+            <div className="lp-ppt">
+              <h2 className="lp-ppt-title">Compare plans</h2>
+              <CompareTable />
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
 
-      {/* Compare table */}
-      <section className="lp-pricing-pg-compare">
-        <div className="lp-pricing-pg-compare-inner">
-          <h2 className="lp-pricing-pg-compare-title">Compare plans</h2>
-          <p className="lp-pricing-pg-compare-sub">
-            Each plan covers one cofounder agreement. Fill out the survey and equity calculator to
-            get a ready-to-use agreement.
-          </p>
-          <table className="lp-pricing-pg-table">
-            <thead>
-              <tr>
-                <th className="lp-ppt-feature-col"></th>
-                <th>Bootstrapped</th>
-                <th>Scale</th>
-                <th>Enterprise</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE_ROWS.map((row, ri) => (
-                <tr key={ri} className="lp-ppt-row">
-                  <td className="lp-ppt-label">{row.label}</td>
-                  <td>
-                    <Check on={row.b} />
-                  </td>
-                  <td>
-                    <Check on={row.s} />
-                  </td>
-                  <td>
-                    <Check on={row.e} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <section className="lp-faq lp-faq-ppt">
+            <div className="lp-faq-inner">
+              <div className="lp-faq-card">
+                <div className="lp-faq-visual">
+                  <ScrollLitStatement text="Questions." />
+                </div>
+                <div className="lp-faq-panel">
+                  <FaqList faqs={FAQS} />
+                </div>
+              </div>
+            </div>
+          </section>
 
-      {/* FAQ */}
-      <section className="lp-faq">
-        <div className="lp-faq-inner">
-          <div className="lp-faq-header">
-            <div className="lp-overline">FAQ</div>
-            <h2>Common questions.</h2>
-          </div>
-          <FaqList faqs={FAQS} />
+          <ProtectCta onStart={goDash} />
         </div>
-      </section>
-
-      {/* Bottom CTA */}
-      <section className="lp-protect-cta">
-        <h2>
-          Protect your piece of the pie
-          <br />
-          <em>
-            {typedProtect}
-            <span className="lp-cursor" />
-          </em>
-        </h2>
-        <div className="lp-protect-cta-actions">
-          <button className="lp-btn-primary" onClick={goDash}>
-            Get started
-          </button>
-          <a
-            className="lp-btn-ghost"
-            href="https://cal.com/tim-he/15min"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Book a demo →
-          </a>
-        </div>
-      </section>
+      </div>
 
       <MarketingFooter />
     </div>

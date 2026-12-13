@@ -2,14 +2,16 @@
 
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 from google.cloud.firestore import AsyncClient
 
-from cherrytree_agent.firebase import advisor_state_ref, project_ref
+from cherrytree_agent import main
+from cherrytree_agent.advisor.turn import local_date
+from cherrytree_agent.firebase import advisor_state_ref, project_ref, user_ref
 from cherrytree_agent.rate_limit import AGENT_RUNS_PER_WINDOW
 from cherrytree_agent.settings import get_settings
 from tests.helpers import (
@@ -18,21 +20,27 @@ from tests.helpers import (
     STRANGER,
     FakeModel,
     advisor_json,
-    btw_json,
-    followup_update,
     headers,
     message,
+    new_followup,
     status_update,
     text,
-    tool_use,
     use_model,
 )
 
 SESSION = f"/v1/projects/{PROJECT_ID}/advisor/session"
 TURNS = f"/v1/projects/{PROJECT_ID}/advisor/turns"
-BTW = f"/v1/projects/{PROJECT_ID}/advisor/btw"
 SKIP = f"/v1/projects/{PROJECT_ID}/advisor/skip"
+RESET = f"/v1/projects/{PROJECT_ID}/reset"
 REPLY = "We met at a park in middle school. We talked about starting something for years."
+TIME_ZONE = "America/Los_Angeles"
+TODAY = {"type": "text", "text": "<date>Tuesday, December 8, 2026</date>"}
+
+
+@pytest.fixture
+def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The user's date is December 8, 2026, whenever the test runs."""
+    monkeypatch.setattr(main, "local_date", lambda _time_zone: date(2026, 12, 8))
 
 
 def events(response: httpx.Response) -> list[dict[str, Any]]:
@@ -43,19 +51,13 @@ def events(response: httpx.Response) -> list[dict[str, Any]]:
     ]
 
 
-async def send(client: httpx.AsyncClient, reply: str, index: int = 0) -> httpx.Response:
-    return await client.post(
-        TURNS, headers=headers(), json={"reply": reply, "expectedTurnIndex": index}
-    )
-
-
-async def ask_btw(
-    client: httpx.AsyncClient, quote: str, question: str, index: int
+async def send(
+    client: httpx.AsyncClient, reply: str, index: int = 0, time_zone: str = TIME_ZONE
 ) -> httpx.Response:
     return await client.post(
-        BTW,
+        TURNS,
         headers=headers(),
-        json={"quote": quote, "question": question, "expectedTurnIndex": index},
+        json={"reply": reply, "expectedTurnIndex": index, "timeZone": time_zone},
     )
 
 
@@ -154,10 +156,37 @@ async def test_skipping_ends_the_interview_with_the_answers_so_far(
     assert again.status_code == 409
 
 
-async def test_skipping_does_not_exist_without_dev_tools(client: httpx.AsyncClient) -> None:
+async def test_resetting_starts_the_project_over(
+    client: httpx.AsyncClient, db: AsyncClient, dev_tools: None
+) -> None:
+    await client.post(SESSION, headers=headers())
+    fresh = await state(db)
+    use_model(FakeModel(message(text(advisor_json(question="Are you incorporated?")))))
+    await send(client, REPLY)
+    project = project_ref(db, PROJECT_ID)
+    await project.collection("draft").document("current").set({"version": 1})
+    await project.update({"draftStatus": "ready", "draftStartedAt": datetime.now(UTC)})
+
+    response = await client.post(RESET, headers=headers())
+
+    assert response.status_code == 204
+    for collection in ("turns", "transcript", "draft"):
+        assert [doc async for doc in project.collection(collection).stream()] == []
+    after = (await project.get()).to_dict() or {}
+    assert after["draftStatus"] is None
+    assert "draftStartedAt" not in after
+    reset = await state(db)
+    assert (reset["turnCount"], reset["complete"]) == (0, False)
+    assert reset["sections"] == fresh["sections"]
+
+
+@pytest.mark.parametrize("path", [SKIP, RESET])
+async def test_dev_tools_do_not_exist_without_dev_tools(
+    client: httpx.AsyncClient, path: str
+) -> None:
     get_settings.cache_clear()
     await client.post(SESSION, headers=headers())
-    response = await client.post(SKIP, headers=headers())
+    response = await client.post(path, headers=headers())
     assert response.status_code == 404
 
 
@@ -166,31 +195,30 @@ async def test_skipping_does_not_exist_without_dev_tools(client: httpx.AsyncClie
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("pinned_today")
 async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
     client: httpx.AsyncClient, db: AsyncClient
 ) -> None:
     await client.post(SESSION, headers=headers())
-    use_model(
+    model = use_model(
         FakeModel(
             message(
-                tool_use("t1", "add_green_highlights", {"quotes": ["at a park", "middle school"]}),
-                tool_use(
-                    "t2",
-                    "update_checklist",
-                    {
-                        "updates": [
-                            followup_update(
+                text(
+                    advisor_json(
+                        "f_idea",
+                        answer="That's a long friendship.",
+                        followups=[
+                            new_followup(
                                 "f_idea",
                                 "talked about starting something for years",
                                 "Whose idea was it to actually start?",
                             ),
-                            status_update("company_2", "skipped", "Covered here."),
-                        ]
-                    },
-                ),
-                stop_reason="tool_use",
-            ),
-            message(text(advisor_json("f_idea", answer="That's a long friendship."))),
+                        ],
+                        updates=[status_update("company_2", "skipped", "Covered here.")],
+                        green=["middle school"],
+                    )
+                )
+            )
         )
     )
 
@@ -200,11 +228,13 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
     stream = events(response)
     assert [e["type"] for e in stream if e["type"] != "answer_delta"] == [
         "green_highlight",
-        "green_highlight",
         "red_highlight",
+        "message",
         "done",
     ]
-    assert stream[2] == {
+    green = {"text": "middle school", "start": 20, "end": 33}
+    assert stream[0] == {"type": "green_highlight", "highlight": green}
+    assert stream[1] == {
         "type": "red_highlight",
         "followupId": "f_idea",
         "highlight": {
@@ -220,26 +250,31 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
     done_message = {
         "type": "followup",
         "question": None,
-        "context": None,
         "followupId": "f_idea",
         "answer": "That's a long friendship.",
         "sources": [],
     }
+    # The message shows before the checklist updates are written and the turn is saved.
+    assert stream[-2] == {
+        "type": "message",
+        "message": done_message,
+        "followupText": "Whose idea was it to actually start?",
+    }
     assert stream[-1] == {"type": "done", "index": 0, "message": done_message}
+    # One model call: highlights and checklist updates come in the output, not through a tool.
+    assert len(model.calls) == 1
 
     [turn] = await saved(db, "turns")
-    assert (turn["kind"], turn["uid"], turn["screen"]) == ("turn", ADMIN, "screen_1")
+    assert (turn["uid"], turn["screen"]) == (ADMIN, "screen_1")
     assert turn["reply"] == REPLY
-    assert turn["greenHighlights"] == [
-        {"text": "at a park", "start": 7, "end": 16},
-        {"text": "middle school", "start": 20, "end": 33},
-    ]
+    assert turn["greenHighlights"] == [green]
     assert turn["message"] == done_message
 
     [entry] = await saved(db, "transcript")
     replay = json.loads(entry["messages"])
-    assert [m["role"] for m in replay] == ["user", "assistant", "user", "assistant"]
-    assert replay[0]["content"] == [{"type": "text", "text": REPLY}]
+    assert [m["role"] for m in replay] == ["user", "assistant"]
+    # Saved with the user's date, without the checklist and screen it was sent with.
+    assert replay[0]["content"] == [TODAY, {"type": "text", "text": REPLY}]
 
     saved_state = await state(db)
     assert saved_state["turnCount"] == 1
@@ -253,18 +288,8 @@ async def test_moving_on_opens_the_next_screen(client: httpx.AsyncClient, db: As
     first = await send(client, REPLY)
     assert events(first)[-1]["message"]["question"] == "Are you incorporated?"
 
-    model = use_model(
-        FakeModel(
-            message(
-                tool_use(
-                    "t1",
-                    "update_checklist",
-                    {"updates": [followup_update("f_x", "my idea")]},
-                ),
-                stop_reason="tool_use",
-            ),
-            message(text(advisor_json("f_x"))),
-        )
+    use_model(
+        FakeModel(message(text(advisor_json("f_x", followups=[new_followup("f_x", "my idea")]))))
     )
     second = await send(client, "It was my idea.", index=1)
 
@@ -274,7 +299,6 @@ async def test_moving_on_opens_the_next_screen(client: httpx.AsyncClient, db: As
     screens = (await state(db))["screens"]
     assert [(s["id"], s["question"]) for s in screens][1] == ("screen_2", "Are you incorporated?")
     assert screens[1]["followups"][0]["highlight"]["turn"] == 1
-    assert len(model.calls) == 2
 
 
 async def test_a_message_that_does_not_fit_is_rewritten(
@@ -283,13 +307,31 @@ async def test_a_message_that_does_not_fit_is_rewritten(
     await client.post(SESSION, headers=headers())
     model = use_model(
         FakeModel(
-            message(text(advisor_json("no_such_followup"))),
+            message(
+                text(
+                    advisor_json(
+                        "no_such_followup",
+                        followups=[new_followup("f_x", "middle school")],
+                        green=["a park"],
+                    )
+                )
+            ),
             message(text(advisor_json(question="Are you incorporated?"))),
         )
     )
     response = await send(client, REPLY)
 
-    assert events(response)[-1]["message"]["type"] == "next_question"
+    stream = events(response)
+    assert [e["type"] for e in stream] == [
+        "green_highlight",
+        "red_highlight",
+        "withdraw",
+        "done",
+    ]
+    assert stream[-1]["message"]["type"] == "next_question"
+    assert (await state(db))["screens"][0]["followups"] == []
+    [turn] = await saved(db, "turns")
+    assert turn["greenHighlights"] == []
     correction = model.calls[1]["messages"][-1]
     assert correction["role"] == "user"
     assert "no_such_followup is not an open follow-up" in correction["content"]
@@ -302,52 +344,7 @@ async def test_a_message_that_does_not_fit_is_rewritten(
     ]
 
 
-async def test_a_btw_answers_and_changes_only_the_history(
-    client: httpx.AsyncClient, db: AsyncClient
-) -> None:
-    await client.post(SESSION, headers=headers())
-    before = await state(db)
-    model = use_model(
-        FakeModel(
-            message(
-                tool_use("t1", "add_green_highlights", {"quotes": ["middle school"]}),
-                stop_reason="tool_use",
-            ),
-            message(text(btw_json("Plenty of founders met young."))),
-        )
-    )
-
-    response = await ask_btw(client, "middle school", "Is that unusual?", 0)
-
-    stream = events(response)
-    assert [e["type"] for e in stream if e["type"] != "answer_delta"] == ["btw_done"]
-    assert stream[-1]["message"] == {
-        "type": "answer",
-        "text": "Plenty of founders met young.",
-        "sources": [],
-    }
-    tool_result = model.calls[1]["messages"][-1]["content"][0]
-    assert tool_result["is_error"] is True
-    assert "btw" in tool_result["content"]
-    sent = model.calls[0]["messages"][-1]["content"]
-    assert "<checklist>" in sent[0]["text"]
-    assert "<selected_text>\nmiddle school\n</selected_text>" in sent[1]["text"]
-    assert sent[2]["text"] == "Is that unusual?"
-
-    [turn] = await saved(db, "turns")
-    assert (turn["kind"], turn["quote"], turn["question"]) == (
-        "btw",
-        "middle school",
-        "Is that unusual?",
-    )
-    saved_state = await state(db)
-    assert saved_state["turnCount"] == 1
-    assert (saved_state["sections"], saved_state["screens"]) == (
-        before["sections"],
-        before["screens"],
-    )
-
-
+@pytest.mark.usefixtures("pinned_today")
 async def test_the_next_turn_replays_the_saved_history_exactly(
     client: httpx.AsyncClient, db: AsyncClient
 ) -> None:
@@ -370,8 +367,60 @@ async def test_the_next_turn_replays_the_saved_history_exactly(
         "cache_control": {"type": "ephemeral", "ttl": "1h"},
     }
     current = sent[-1]["content"]
-    assert "<checklist>" in current[0]["text"] and "<screen>" in current[0]["text"]
-    assert current[1]["text"] == "Second reply."
+    assert current[0] == TODAY
+    assert current[1]["text"].startswith("<checklist>") and "<screen>" in current[1]["text"]
+    assert current[2]["text"] == "Second reply."
+
+
+async def test_the_first_input_names_the_user_once(
+    client: httpx.AsyncClient, db: AsyncClient
+) -> None:
+    await user_ref(db, ADMIN).set(
+        {
+            "userId": ADMIN,
+            "email": "avery@example.com",
+            "firstName": "Avery",
+            "lastName": "Lee",
+            "picture": None,
+            "createdAt": datetime(2026, 1, 1, tzinfo=UTC),
+            "lastLoginAt": None,
+            "deleted": False,
+        }
+    )
+    await client.post(SESSION, headers=headers())
+    model = use_model(
+        FakeModel(
+            message(text(advisor_json(question="Next?", answer="Noted."))),
+            message(text(advisor_json(question="And then?"))),
+        )
+    )
+
+    await send(client, "Jamie and I met in college.")
+    await send(client, "We started in 2025.", index=1)
+
+    first, second = (call["messages"][-1]["content"][0]["text"] for call in model.calls)
+    assert first.endswith("\n<user>Avery Lee</user>")
+    assert "<user>" not in second
+    # Saved with the first input, so later runs read it from the cached history.
+    first_entry, _ = await saved(db, "transcript")
+    assert "<user>Avery Lee</user>" in first_entry["messages"]
+
+
+async def test_an_unknown_time_zone_is_rejected_before_streaming(
+    client: httpx.AsyncClient, db: AsyncClient
+) -> None:
+    await client.post(SESSION, headers=headers())
+    use_model(FakeModel())
+    response = await send(client, "Hello", time_zone="Mars/Olympus_Mons")
+    assert response.status_code == 422
+    assert await saved(db, "turns") == []
+
+
+@pytest.mark.parametrize("time_zone", ["Mars/Olympus_Mons", "../../etc/passwd", "/etc/localtime"])
+def test_local_date_knows_only_iana_zones(time_zone: str) -> None:
+    assert isinstance(local_date("Asia/Seoul"), date)
+    with pytest.raises(ValueError, match="Unknown time zone"):
+        local_date(time_zone)
 
 
 async def test_a_stale_send_is_rejected_before_streaming(

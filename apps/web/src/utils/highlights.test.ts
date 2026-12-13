@@ -13,7 +13,7 @@ describe('markSegments', () => {
     expect(shown([])).toEqual([[text, null, false]]);
   });
 
-  it('marks by position, numbering a red mark once at its start', () => {
+  it('marks by position, numbering a red mark once at its end', () => {
     expect(shown([at('climbing gym', 'kept'), at('in 2023', 'needs', 1)])).toEqual([
       ['We met at a ', null, false],
       ['climbing gym', 'kept', false],
@@ -33,9 +33,9 @@ describe('markSegments', () => {
     ).toEqual([
       ['We met at a climbing ', null, false],
       ['gym ', 'kept', false],
-      ['in ', 'resolved', true],
+      ['in ', 'resolved', false],
       ['Oakland', 'needs', true],
-      [' in', 'resolved', false],
+      [' in', 'resolved', true],
       [' 2023.', null, false],
     ]);
   });

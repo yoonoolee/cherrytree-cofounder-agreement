@@ -18,6 +18,7 @@ import {
 import { PROJECT_LOAD_ERROR } from '../constants/project.ts';
 import { useNextSection } from '../hooks/useNextSection.ts';
 import { useProjects, type ProjectWithId } from '../hooks/useProjects.ts';
+import { openContactForm } from '../utils/openContactForm.ts';
 
 /*
  * Layout after causal.so (a quiet top bar, a centred headline, one card), in the landing page's
@@ -163,10 +164,7 @@ function DashboardPage() {
           <span role="status" className="sr-only">
             {linkCopied ? 'Link to Cherrytree copied' : ''}
           </span>
-          <button
-            onClick={() => window.Tally?.openPopup('2EEB99', { layout: 'modal', width: 700 })}
-            className={NAV_LINK}
-          >
+          <button onClick={openContactForm} className={NAV_LINK}>
             Contact
           </button>
           <div className="ml-2 flex">

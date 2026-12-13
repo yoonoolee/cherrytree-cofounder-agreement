@@ -2,11 +2,10 @@ import type { AdvisorStreamEvent } from '@cherrytree/shared';
 
 import {
   AgentError,
-  startAdvisorSession,
   reopenDraft,
   reopenInterview,
+  startAdvisorSession,
   startDraft,
-  streamAdvisorBtw,
   streamAdvisorTurn,
 } from './agent.ts';
 import { SESSION_NOT_READY_MESSAGE } from './functions.ts';
@@ -41,11 +40,13 @@ function sseResponse(chunks: string[], init: ResponseInit = {}): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream' }, ...init });
 }
 
+const REQUEST = { reply: 'Hi', expectedTurnIndex: 2, timeZone: 'America/Los_Angeles' };
+
 const sse = (event: AdvisorStreamEvent) => `data: ${JSON.stringify(event)}\n\n`;
 
 async function collect(projectId = 'org_1') {
   const events = [];
-  for await (const event of streamAdvisorTurn(projectId, { reply: 'Hi', expectedTurnIndex: 2 })) {
+  for await (const event of streamAdvisorTurn(projectId, REQUEST)) {
     events.push(event);
   }
   return events;
@@ -151,7 +152,7 @@ describe('streamAdvisorTurn', () => {
     ]);
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('https://agent.test/v1/projects/org_1/advisor/turns');
-    expect(init?.body).toBe(JSON.stringify({ reply: 'Hi', expectedTurnIndex: 2 }));
+    expect(init?.body).toBe(JSON.stringify(REQUEST));
   });
 
   it.each(['temporary', 'refusal', 'stale'] as const)('throws an error event %s', async (code) => {
@@ -179,28 +180,35 @@ describe('streamAdvisorTurn', () => {
     });
   });
 
+  it('gives up as temporary when nothing arrives for 20 seconds, pings included', async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      fetchMock.mockImplementation((_url, init) => {
+        signal = init?.signal ?? undefined;
+        // Connects, sends one ping, then hangs; aborting the request errors the body.
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(': ping\n\n'));
+            signal?.addEventListener('abort', () => controller.error(signal?.reason));
+          },
+        });
+        return Promise.resolve(new Response(body));
+      });
+      const run = collect();
+      const failed = expect(run).rejects.toEqual(new AgentError('temporary'));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await failed;
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects a malformed event', async () => {
     fetchMock.mockResolvedValue(sseResponse(['data: {"type":"nope"}\n\n']));
     await expect(collect()).rejects.toThrow();
-  });
-});
-
-describe('streamAdvisorBtw', () => {
-  it('sends the quote and question and ends at btw_done', async () => {
-    const message = { type: 'answer' as const, text: 'Yes.', sources: [] };
-    fetchMock.mockResolvedValue(
-      sseResponse([
-        sse({ type: 'answer_delta', text: 'Yes.' }),
-        sse({ type: 'btw_done', index: 3, message }),
-      ]),
-    );
-    const request = { quote: 'Oakland', question: 'Does it matter?', expectedTurnIndex: 3 };
-    const events = [];
-    for await (const event of streamAdvisorBtw('org_1', request)) events.push(event);
-
-    expect(events.at(-1)).toEqual({ type: 'btw_done', index: 3, message });
-    const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(url).toBe('https://agent.test/v1/projects/org_1/advisor/btw');
-    expect(init?.body).toBe(JSON.stringify(request));
   });
 });

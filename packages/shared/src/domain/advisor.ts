@@ -4,8 +4,8 @@ import { timestampSchema } from '../time.ts';
 import { webSourceSchema } from './webSource.ts';
 
 /**
- * Advisor Agent data under `projects/{clerkOrgId}`. Written only by the agent service; one turn or
- * btw is saved atomically with its checklist and screen changes.
+ * Advisor Agent data under `projects/{clerkOrgId}`. Written only by the agent service; one turn is
+ * saved atomically with its checklist and screen changes.
  */
 
 // ---------------------------------------------------------------------------
@@ -61,8 +61,8 @@ export type ChecklistSection = z.infer<typeof checklistSectionSchema>;
 
 /**
  * The interview in the repo (`content/interview.json`). Its checklist is copied into
- * `AdvisorState.sections` when a project's first session opens; the section guides and item notes
- * go to the Advisor's system prompt.
+ * `AdvisorState.sections` when a project's first session opens; the section guides, item notes
+ * and tips go to the Advisor's system prompt.
  */
 export const interviewSchema = z.object({
   /** The first screen's question, shown before the Advisor has run. */
@@ -72,7 +72,14 @@ export const interviewSchema = z.object({
       id: z.string(),
       name: z.string(),
       guide: z.string(),
-      checklist: z.array(z.object({ item: z.string(), notes: z.string().optional() })),
+      checklist: z.array(
+        z.object({
+          item: z.string(),
+          notes: z.string().optional(),
+          /** Defaults and examples, shared only when the user asks or seems unsure. */
+          tips: z.string().optional(),
+        }),
+      ),
     }),
   ),
 });
@@ -91,8 +98,6 @@ export type FollowupStatus = z.infer<typeof followupStatusSchema>;
 export const followupSchema = z.object({
   id: z.string(),
   text: z.string(),
-  /** What supports the question (why it matters, background, a tip), shown in the answer box. */
-  context: z.string().nullable().optional(),
   status: followupStatusSchema,
   /**
    * The words in a reply it asks about, shown as a numbered red highlight; asked before any
@@ -108,8 +113,6 @@ export const screenSchema = z.object({
   /** The section it belongs to. */
   section: z.string(),
   question: z.string(),
-  /** What supports the question (why it matters, background, a tip), shown in the answer box. */
-  context: z.string().nullable().optional(),
   followups: z.array(followupSchema),
 });
 export type Screen = z.infer<typeof screenSchema>;
@@ -125,7 +128,7 @@ export const advisorStateSchema = z.object({
   screens: z.array(screenSchema).min(1),
   /** No checklist item is left to do, and the Advisor ended the interview. */
   complete: z.boolean(),
-  /** Number of saved turns and btws. One saves only if no other was saved since it started. */
+  /** Number of saved turns. One saves only if no other was saved since it started. */
   turnCount: z.number().int(),
   updatedAt: timestampSchema,
 });
@@ -155,8 +158,6 @@ export const advisorMessageSchema = z.object({
   type: advisorMessageTypeSchema,
   /** The new screen's question, for `next_question` and `next_section`. */
   question: z.string().nullable(),
-  /** What supports the new screen's question, shown in its answer box. */
-  context: z.string().nullable(),
   /** The follow-up asked on this screen, for `followup`. */
   followupId: z.string().nullable(),
   /** The Advisor's reply to anything the user asked in their reply, shown before the question. */
@@ -165,21 +166,48 @@ export const advisorMessageSchema = z.object({
 });
 export type AdvisorMessage = z.infer<typeof advisorMessageSchema>;
 
-/** A btw's message: the answer to a one-off question about selected text. */
-export const btwMessageSchema = z.object({
-  type: z.literal('answer'),
+/** A follow-up the model adds to the screen. */
+export const newFollowupSchema = z.object({
+  id: z.string(),
+  /** The question as the user will see it. */
   text: z.string(),
-  sources: z.array(webSourceSchema),
+  /** The words in a reply on this screen it asks about; null when the replies don't cover it. */
+  highlight: z.string().nullable(),
 });
-export type BtwMessage = z.infer<typeof btwMessageSchema>;
+export type NewFollowup = z.infer<typeof newFollowupSchema>;
 
-/** The model's structured output: one schema for turns and btws, so both share the cache. */
+/**
+ * One change to the checklist, or a follow-up's status. Every property is required, null where its
+ * `op` doesn't use it, as structured output requires.
+ */
+export const checklistUpdateSchema = z.object({
+  op: z.enum(['add_item', 'status']),
+  id: z.string(),
+  section: z.string().nullable(),
+  text: z.string().nullable(),
+  status: checklistStatusSchema.nullable(),
+  answer: z.string().nullable(),
+});
+export type ChecklistUpdate = z.infer<typeof checklistUpdateSchema>;
+
+/**
+ * The model's structured output for a turn, ordered for streaming: what the user sees first (the
+ * highlights: `greenHighlights` quotes the facts the reply settles, `followups` carry the red ones),
+ * then the message, then the checklist bookkeeping. The follow-ups and updates apply in that order
+ * before the message, all or none; a quote not found exactly once in the reply is left out of the
+ * green highlights.
+ */
 export const advisorOutputSchema = z.object({
-  message: z.union([advisorMessageSchema, btwMessageSchema]),
+  greenHighlights: z.array(z.string()),
+  followups: z.array(newFollowupSchema),
+  message: advisorMessageSchema,
+  updates: z.array(checklistUpdateSchema),
 });
 export type AdvisorOutput = z.infer<typeof advisorOutputSchema>;
 
-const turnBaseSchema = z.object({
+/** `projects/{clerkOrgId}/turns/{index}` — the user's reply to the question on screen, and what the
+ * Advisor said to it. */
+export const advisorTurnSchema = z.object({
   index: z.number().int(),
   /** Clerk user id of the member who sent it. */
   uid: z.string(),
@@ -188,37 +216,16 @@ const turnBaseSchema = z.object({
   /** Langfuse trace of the run. */
   traceId: z.string().nullable(),
   createdAt: timestampSchema,
-});
-
-/** A reply to the question on screen. */
-export const advisorReplyTurnSchema = turnBaseSchema.extend({
-  kind: z.literal('turn'),
   reply: z.string(),
   /** The facts noted in `reply`. */
   greenHighlights: z.array(highlightSchema),
   message: advisorMessageSchema,
 });
-export type AdvisorReplyTurn = z.infer<typeof advisorReplyTurnSchema>;
-
-/** A one-off question about selected text. Kept for the history; the UI shows it only live. */
-export const advisorBtwTurnSchema = turnBaseSchema.extend({
-  kind: z.literal('btw'),
-  quote: z.string(),
-  question: z.string(),
-  message: btwMessageSchema,
-});
-export type AdvisorBtwTurn = z.infer<typeof advisorBtwTurnSchema>;
-
-/** `projects/{clerkOrgId}/turns/{index}` — what the UI shows of one turn or btw. */
-export const advisorTurnSchema = z.discriminatedUnion('kind', [
-  advisorReplyTurnSchema,
-  advisorBtwTurnSchema,
-]);
 export type AdvisorTurn = z.infer<typeof advisorTurnSchema>;
 
 /**
  * `projects/{clerkOrgId}/transcript/{index}` — server-only. The Messages API messages of one turn
- * or btw (user message, assistant blocks, tool calls and results, compaction blocks), replayed on
+ * (user message, assistant blocks, tool calls and results, compaction blocks), replayed on
  * every later one. Kept apart from the turn so the browser never downloads it.
  */
 export const transcriptEntrySchema = z.object({

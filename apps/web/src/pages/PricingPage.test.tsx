@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import { breadcrumbs, pageUrl } from '../test/pageMeta.ts';
@@ -9,7 +9,6 @@ vi.mock('../components/MarketingNav', () => ({ default: () => <nav data-testid="
 vi.mock('../components/MarketingFooter', () => ({
   default: () => <footer data-testid="footer" />,
 }));
-vi.mock('../components/MarketingGrain', () => ({ default: () => <svg data-testid="grain" /> }));
 
 function Location() {
   const { pathname } = useLocation();
@@ -28,13 +27,11 @@ function renderPage() {
 }
 
 const path = () => screen.getByTestId('path').textContent;
-const cards = () => Array.from(document.querySelectorAll<HTMLElement>('.lp-pricing-card'));
+const cards = () => Array.from(document.querySelectorAll<HTMLElement>('.lp-pw-card'));
 const faqBody = (question: string) =>
   screen.getByRole('button', { name: question }).parentElement?.querySelector('.lp-faq-body');
-const typed = () => document.querySelector('.lp-protect-cta em')?.textContent;
 
 afterEach(() => {
-  vi.useRealTimers();
   Reflect.deleteProperty(window, 'Tally');
 });
 
@@ -65,30 +62,23 @@ describe('PricingPage', () => {
 
   it('renders the three plans with their prices, features and calls to action', () => {
     renderPage();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Founder-friendly pricing.',
-    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Vest assured.');
 
     const [bootstrapped, scale, enterprise] = cards();
     expect(cards()).toHaveLength(3);
-    expect(bootstrapped).toHaveTextContent('Bootstrapped');
-    expect(bootstrapped?.querySelector('.lp-pricing-price')).toHaveTextContent('$200');
-    expect(bootstrapped?.querySelector('.lp-pricing-price > span')).toHaveTextContent('$');
-    expect(bootstrapped).not.toHaveClass('featured');
-    expect(bootstrapped?.querySelectorAll('.lp-pricing-feat')).toHaveLength(5);
+    expect(bootstrapped?.querySelector('.lp-pw-tier')).toHaveTextContent('Bootstrapped');
+    expect(bootstrapped?.querySelector('.lp-pw-price')).toHaveTextContent('$200one-time');
+    expect(bootstrapped?.querySelectorAll('.lp-pw-features li')).toHaveLength(5);
 
-    expect(scale).toHaveClass('featured');
-    expect(scale?.querySelector('.lp-pricing-badge')).toHaveTextContent('Most popular');
-    expect(scale?.querySelector('.lp-pricing-price')).toHaveTextContent('$2,000');
+    expect(scale?.querySelector('.lp-pw-price')).toHaveTextContent('$2,000one-time');
+    expect(scale?.querySelector('.lp-pw-features li')).toHaveTextContent(
+      'Everything in Bootstrapped',
+    );
 
-    expect(enterprise?.querySelector('.lp-pricing-price')).toHaveTextContent('Custom');
-    expect(enterprise?.querySelector('.lp-pricing-price > span')).toBeNull();
-    expect(enterprise?.querySelector('.lp-pricing-cta')).toHaveTextContent('Contact sales');
-    expect(enterprise?.querySelector('.lp-pricing-cta')).toHaveClass('solid');
-    expect(scale?.querySelector('.lp-pricing-cta')).toHaveClass('filled');
-    expect(bootstrapped?.querySelector('.lp-pricing-cta')).toHaveClass('ghost');
+    expect(enterprise?.querySelector('.lp-pw-tier')).toHaveTextContent('Enterprise');
+    expect(enterprise?.querySelector('.lp-pw-price')).toHaveTextContent(/^Custom$/);
+    expect(enterprise?.querySelector('button')).toHaveTextContent('Contact sales');
 
-    expect(screen.getByTestId('grain')).toBeInTheDocument();
     expect(screen.getByTestId('nav')).toBeInTheDocument();
     expect(screen.getByTestId('footer')).toBeInTheDocument();
   });
@@ -98,17 +88,20 @@ describe('PricingPage', () => {
     window.Tally = { openPopup };
     renderPage();
 
-    const [getStarted, scaleStarted, bottomStarted] = screen.getAllByRole('button', {
-      name: 'Get started',
-    });
+    const [getStarted, bottomStarted] = screen.getAllByRole('button', { name: 'Get started' });
     expect(bottomStarted).toBeDefined();
     fireEvent.click(getStarted!);
     expect(path()).toBe('/dashboard');
     expect(openPopup).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Contact sales' }));
-    expect(openPopup).toHaveBeenCalledWith('2EEB99', { layout: 'modal', width: 700 });
-    expect(scaleStarted).toBeInTheDocument();
+    expect(openPopup).toHaveBeenCalledTimes(1);
+    expect(openPopup).toHaveBeenCalledWith('2EEB99', {
+      layout: 'modal',
+      width: 700,
+      hideTitle: true,
+    });
+    expect(path()).toBe('/dashboard');
   });
 
   it('does nothing on Contact sales when the Tally embed has not loaded', () => {
@@ -121,67 +114,34 @@ describe('PricingPage', () => {
 
   it('marks the compare table per plan', () => {
     renderPage();
-    const rows = screen.getAllByRole('row').slice(1); // skip the header
+    expect(
+      Array.from(document.querySelectorAll('.lp-ppt-table th'), (th) => th.textContent),
+    ).toEqual(['Feature', 'Bootstrapped', 'Scale', 'Enterprise']);
+    const rows = Array.from(document.querySelectorAll('.lp-ppt-row'));
     expect(rows).toHaveLength(13);
     const marks = (column: number) =>
       rows.filter((row) => row.querySelectorAll('td')[column]?.textContent === '✓').length;
     expect(marks(1)).toBe(6); // Bootstrapped
     expect(marks(2)).toBe(9); // Scale
     expect(marks(3)).toBe(13); // Enterprise
-    expect(rows[6]?.querySelectorAll('td')[1]).toHaveTextContent('—');
+    expect(rows.at(-1)?.querySelectorAll('td')[1]).toHaveTextContent('Not included');
   });
 
-  it('opens an FAQ on hover or click and closes it again', () => {
+  it('opens an FAQ on click and closes it again', () => {
     renderPage();
-    const question = 'Do you offer discounts?';
-    const item = screen.getByRole('button', { name: question }).parentElement!;
-    expect(faqBody(question)).not.toHaveClass('open');
-
-    fireEvent.mouseEnter(item);
-    expect(faqBody(question)).toHaveClass('open');
-    fireEvent.mouseLeave(item);
+    const question = 'Can we upgrade anytime?';
     expect(faqBody(question)).not.toHaveClass('open');
 
     fireEvent.click(screen.getByRole('button', { name: question }));
-    expect(faqBody(question)).toHaveClass('open');
-    fireEvent.mouseLeave(item); // a clicked-open item stays open
     expect(faqBody(question)).toHaveClass('open');
     fireEvent.click(screen.getByRole('button', { name: question }));
     expect(faqBody(question)).not.toHaveClass('open');
   });
 
-  it('types the closing line out, holds, and starts over; unmount stops the timers', () => {
-    vi.useFakeTimers();
-    const { unmount } = renderPage();
-    const line = 'and your peace of mind.';
-    expect(typed()).toBe('');
-
-    act(() => vi.advanceTimersByTime(600 + 46));
-    expect(typed()).toBe('a');
-    act(() => vi.advanceTimersByTime(46 * (line.length - 1)));
-    expect(typed()).toBe(line);
-
-    act(() => vi.advanceTimersByTime(46 + 2200));
-    expect(typed()).toBe(''); // held, then cleared for the next cycle
-    act(() => vi.advanceTimersByTime(46));
-    expect(typed()).toBe('a');
-
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('gives the Enterprise card the Bootstrapped height, also after a resize', () => {
-    const offsetHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
-    offsetHeight.mockReturnValue(480);
+  it('ends with the closing headline', () => {
     renderPage();
-    const [, , enterprise] = cards();
-    expect(enterprise?.style.height).toBe('480px');
-
-    offsetHeight.mockReturnValue(520);
-    act(() => {
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(enterprise?.style.height).toBe('520px');
-    offsetHeight.mockRestore();
+    expect(document.querySelector('.lp-protect-cta h2')).toHaveTextContent(
+      'Protect your piece of the pie and your peace of mind.',
+    );
   });
 });

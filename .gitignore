@@ -42,8 +42,9 @@ apps/functions/.env.local
 # Firebase Hosting cache
 .firebase/hosting.*.cache
 
-# Claude Code
+# Claude Code, and the Playwright MCP's snapshots and console logs (they can hold tokens)
 .claude/
+.playwright-mcp/
 
 npm-debug.log*
 yarn-debug.log*

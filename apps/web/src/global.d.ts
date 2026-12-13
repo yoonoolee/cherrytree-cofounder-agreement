@@ -6,9 +6,12 @@ declare global {
   interface Window {
     /** Google Maps JavaScript API, present once `useLoadScript` has loaded it. */
     google?: typeof google;
-    /** Tally embed (index.html): opens the feedback form. */
+    /** Tally embed (index.html): opens the contact form (`openContactForm`). */
     Tally?: {
-      openPopup(formId: string, options?: { layout?: 'default' | 'modal'; width?: number }): void;
+      openPopup(
+        formId: string,
+        options?: { layout?: 'default' | 'modal'; width?: number; hideTitle?: boolean },
+      ): void;
     };
   }
 

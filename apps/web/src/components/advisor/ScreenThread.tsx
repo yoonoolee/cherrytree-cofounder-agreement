@@ -1,48 +1,27 @@
-import { useRef, type MouseEvent, type ReactNode } from 'react';
-import type { AdvisorMessage, AdvisorState, Highlight } from '@cherrytree/shared';
+import { useLayoutEffect, useRef } from 'react';
+import type { AdvisorMessage, AdvisorState } from '@cherrytree/shared';
 
 import AdvisorText from './AdvisorText.tsx';
-import MarkedText, { NumberTag } from './MarkedText.tsx';
-import { ADVISOR_COPY } from '../../constants/advisor.ts';
+import MarkedText, { NumberTag, type Pen } from './MarkedText.tsx';
+import { ADVISOR_TEXT, REPLY_TEXT } from './typography.ts';
 import {
-  findFollowup,
-  marksFor,
+  followupText,
   type AdvisorScreen,
   type NumberedHighlight,
+  type ThreadReply,
 } from '../../utils/advisorScreen.ts';
-
-export interface SelectedText {
-  quote: string;
-  /** Where the popup opens, relative to the thread. */
-  top: number;
-  left: number;
-}
-
-interface Exchange {
-  index: number;
-  reply: string;
-  greenHighlights: readonly Highlight[];
-  /** The follow-up this reply answers, asked by the turn before it. */
-  answers: AdvisorMessage | null;
-  /** Its highlights are sweeping in. */
-  sweep: boolean;
-}
 
 interface ScreenThreadProps {
   screen: AdvisorScreen;
   state: AdvisorState;
+  /** Every reply on the screen, oldest first (`threadReplies`). */
+  replies: readonly ThreadReply[];
   /** The reply being sent from this screen, until it is saved. */
-  live: { index: number; reply: string } | null;
-  /** The turn whose highlights are sweeping in, with the green ones shown so far. */
-  sweeping: { index: number; greenHighlights: readonly Highlight[] } | null;
+  sending: number | null;
+  pen: Pen;
   numbered: readonly NumberedHighlight[];
   numberOf: (followupId: string) => number | undefined;
-  onSelect: (selection: SelectedText) => void;
-  /** The btw popup, positioned inside the thread. */
-  children?: ReactNode;
 }
-
-const ADVISOR_TEXT = 'text-[1.375rem] leading-[1.1] tracking-[-0.006em] sm:text-[1.625rem]';
 
 /** Every block in the thread (question, answers, follow-ups, replies) is this far apart. */
 const GAP = 'flex flex-col gap-6';
@@ -51,18 +30,31 @@ const GAP = 'flex flex-col gap-6';
 function AnsweredQuestion({
   message,
   text,
-  number,
+  highlight,
+  arriving,
 }: {
   message: AdvisorMessage;
   text: string | null;
-  number: number | undefined;
+  /** The numbered highlight the follow-up asks about; its number is green once it is settled. */
+  highlight: NumberedHighlight | undefined;
+  /** Just answered: the answer and question move up into place from the bottom box (BottomBox). */
+  arriving: boolean;
 }) {
   return (
     <>
-      {message.answer && <AdvisorText text={message.answer} className={ADVISOR_TEXT} />}
+      {message.answer && (
+        <AdvisorText
+          text={message.answer}
+          className={ADVISOR_TEXT}
+          style={arriving ? { viewTransitionName: 'advisor-followup-answer' } : undefined}
+        />
+      )}
       {text && (
-        <div className={`flex items-start ${ADVISOR_TEXT}`}>
-          {number !== undefined && <NumberTag number={number} large />}
+        <div
+          className={`flex items-start ${ADVISOR_TEXT}`}
+          style={arriving ? { viewTransitionName: 'advisor-followup' } : undefined}
+        >
+          {highlight && <NumberTag number={highlight.number} kept={!highlight.open} large />}
           <AdvisorText text={text} />
         </div>
       )}
@@ -72,119 +64,118 @@ function AnsweredQuestion({
 
 /**
  * A screen after the first reply: the question small at the top, then every reply
- * with its highlights, each later reply under the follow-up it answers. Selecting text in a reply
- * opens the btw popup.
+ * with its highlights, each later reply under the follow-up it answers.
  */
 function ScreenThread({
   screen,
   state,
-  live,
-  sweeping,
+  replies,
+  sending,
+  pen,
   numbered,
   numberOf,
-  onSelect,
-  children,
 }: ScreenThreadProps) {
   const threadRef = useRef<HTMLDivElement>(null);
+  const latestRef = useRef<HTMLElement>(null);
+  const spacerRef = useRef<HTMLDivElement>(null);
+  const shownIndex = useRef<number | null>(null);
 
-  // The turn sweeping in shows only the green highlights let through so far.
-  const exchangeOf = (index: number, text: string, greenHighlights: readonly Highlight[]) => {
-    const sweep = index === sweeping?.index;
-    return {
-      index,
-      reply: text,
-      sweep,
-      greenHighlights: sweep ? sweeping.greenHighlights : greenHighlights,
+  // Like a chat: each new exchange after the first goes up to where the screen's question sits,
+  // under the pinned header, and the earlier ones scroll on under it.
+  const latest = replies.length > 1 ? (replies.at(-1)?.index ?? null) : null;
+  // The latest exchange stops where the question sits at the top of the page (its scroll margin),
+  // and the spacer under it adds the room the page below the thread (its padding and the bottom
+  // box) doesn't fill, so the bottom of the page brings it exactly there.
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    const section = latestRef.current;
+    const spacer = spacerRef.current;
+    const question = thread?.firstElementChild;
+    const main = thread?.closest('main');
+    if (!thread || !section || !spacer || !question || !main) return;
+    const fit = () => {
+      section.style.scrollMarginTop = `${question.getBoundingClientRect().top + window.scrollY}px`;
+      const pageEnd = document.documentElement.scrollHeight - window.scrollY;
+      const belowThread =
+        pageEnd -
+        main.getBoundingClientRect().bottom +
+        parseFloat(getComputedStyle(main).paddingBottom);
+      const contentEnd = thread.getBoundingClientRect().bottom - spacer.offsetHeight + belowThread;
+      const top =
+        section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop);
+      spacer.style.height = `${Math.max(0, top + window.innerHeight - contentEnd)}px`;
     };
-  };
-  const exchanges: Exchange[] = screen.turns.map((turn, i) => ({
-    ...exchangeOf(turn.index, turn.reply, turn.greenHighlights),
-    answers: i > 0 ? (screen.turns[i - 1]?.message ?? null) : null,
-  }));
-  if (live) {
-    exchanges.push({
-      ...exchangeOf(live.index, live.reply, []),
-      answers: screen.turns.at(-1)?.message ?? null,
-    });
-  }
-
-  const onMouseUp = () => {
-    const selection = window.getSelection();
-    const thread = threadRef.current;
-    if (!selection || selection.rangeCount === 0 || !thread) return;
-    const range = selection.getRangeAt(0);
-    // The quote is the reply's own text, without the number tags inside its highlights.
-    const selected = range.cloneContents();
-    selected.querySelectorAll('[data-number-tag]').forEach((tag) => tag.remove());
-    const quote = (selected.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const reply = (node: Node | null) =>
-      (node instanceof Element ? node : node?.parentElement)?.closest('[data-reply]');
-    const inReply = reply(range.startContainer);
-    if (!quote || !inReply || inReply !== reply(range.endContainer)) return;
-    const rect = range.getBoundingClientRect();
-    const bounds = thread.getBoundingClientRect();
-    onSelect({ quote, top: rect.bottom - bounds.top + 10, left: rect.left - bounds.left });
-  };
-
-  // The hint follows the pointer; CSS shows it only while the pointer is over a reply.
-  const hintRef = useRef<HTMLSpanElement>(null);
-  const onMouseMove = (event: MouseEvent) => {
-    const hint = hintRef.current;
-    const thread = threadRef.current;
-    if (!hint || !thread) return;
-    const bounds = thread.getBoundingClientRect();
-    hint.style.transform = `translate(${event.clientX - bounds.left + 20}px, ${event.clientY - bounds.top + 28}px)`;
-  };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  });
+  // The page jumps there: on opening a screen, and when a reply is sent, inside the reply's view
+  // transition (AdvisorView), which turns the jump into the thread moving up.
+  useLayoutEffect(() => {
+    const section = latestRef.current;
+    if (latest === null || latest === shownIndex.current || !section) return;
+    shownIndex.current = latest;
+    const top =
+      section.getBoundingClientRect().top +
+      window.scrollY -
+      parseFloat(getComputedStyle(section).scrollMarginTop);
+    window.scrollTo({ top, behavior: 'instant' });
+  }, [latest]);
 
   return (
-    <div ref={threadRef} className={`group relative pb-8 ${GAP}`}>
+    <div
+      ref={threadRef}
+      className={`pb-8 ${GAP}`}
+      // Moves up as one piece when a reply is sent (index.css).
+      style={{ viewTransitionName: 'advisor-thread' }}
+    >
       <AdvisorText
         text={screen.question}
         heading="h1"
-        className="text-[1.5rem] leading-[1.1] tracking-[-0.006em] sm:text-[1.875rem]"
-        style={{ viewTransitionName: 'advisor-question' }}
+        className="w-fit text-[1.5rem] leading-[1.1] sm:text-[1.875rem]"
+        // Shrinks from AskView into the thread's title with the screen's first reply.
+        style={
+          replies[0]?.index === sending ? { viewTransitionName: 'advisor-question' } : undefined
+        }
       />
-      <div onMouseUp={onMouseUp} onMouseMove={onMouseMove} className={GAP}>
-        {exchanges.map((exchange, i) => {
-          const asked = exchange.answers?.followupId ?? null;
+      <div className={GAP}>
+        {replies.map((reply) => {
+          const asked = reply.answers?.followupId ?? null;
           const number = asked ? numberOf(asked) : undefined;
+          const highlight = numbered.find((h) => h.number === number);
+          const isLatest = reply.index === latest;
+          // The reply just sent moves up into its place (AdvisorView's `reply` transition): the
+          // first on a screen from AskView, a later one from the bottom box with what it answers.
+          const arriving = reply.index === sending;
           return (
-            <section key={exchange.index} className={GAP}>
-              {exchange.answers && (
+            <section key={reply.index} ref={isLatest ? latestRef : undefined} className={GAP}>
+              {reply.answers && (
                 <AnsweredQuestion
-                  message={exchange.answers}
-                  text={asked ? (findFollowup(state, asked)?.text ?? null) : null}
-                  number={number}
+                  message={reply.answers}
+                  text={asked ? followupText(state, asked) : null}
+                  highlight={highlight}
+                  arriving={arriving}
                 />
               )}
               <p
-                data-reply
-                className="text-[1.1875rem] leading-[1.65] whitespace-pre-line"
-                style={i === 0 ? { viewTransitionName: 'advisor-reply' } : undefined}
+                className={`whitespace-pre-line ${REPLY_TEXT}`}
+                style={
+                  arriving
+                    ? {
+                        viewTransitionName: reply.answers
+                          ? 'advisor-followup-reply'
+                          : 'advisor-reply',
+                      }
+                    : undefined
+                }
               >
-                <MarkedText
-                  text={exchange.reply}
-                  marks={marksFor(
-                    exchange.index,
-                    exchange.greenHighlights,
-                    numbered,
-                    exchange.sweep,
-                  )}
-                />
+                <MarkedText segments={reply.segments} pen={pen} />
               </p>
             </section>
           );
         })}
       </div>
-      {children ?? (
-        <span
-          ref={hintRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 rounded-md bg-[#f8f7f4] px-2.5 py-1 text-[0.8125rem] whitespace-nowrap text-ink-faint opacity-0 shadow-[0_1px_4px_rgb(45_42_34/8%)] transition-opacity duration-200 group-has-[[data-reply]:hover]:opacity-100"
-        >
-          {ADVISOR_COPY.selectHint}
-        </span>
-      )}
+      {latest !== null && <div ref={spacerRef} aria-hidden="true" />}
     </div>
   );
 }

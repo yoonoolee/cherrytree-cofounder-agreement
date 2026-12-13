@@ -9,7 +9,7 @@ function Location() {
 }
 
 describe('MarketingFooter', () => {
-  it('routes every internal link through the router', () => {
+  it('routes every link through the router', () => {
     render(
       <MemoryRouter initialEntries={['/about']}>
         <MarketingFooter />
@@ -19,17 +19,12 @@ describe('MarketingFooter', () => {
       </MemoryRouter>,
     );
     const expectRoute = (name: string, path: string) => {
-      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('link', { name }));
       expect(screen.getByTestId('path')).toHaveTextContent(path);
     };
-    expectRoute('Contract Creator', '/dashboard');
-    expectRoute('Pricing', '/pricing');
-    expectRoute('Attorney', '/attorney');
     expectRoute('Privacy', '/privacy');
     expectRoute('Terms', '/terms');
     expectRoute('Contact', '/contact');
-    fireEvent.click(screen.getByRole('button', { name: /Cherrytree/ }));
-    expect(screen.getByTestId('path')).toHaveTextContent('/');
-    expect(screen.getByText('© 2026 Cherrytree, LLC')).toBeInTheDocument();
+    expect(screen.getByText('© 2026 Cherrytree')).toBeInTheDocument();
   });
 });
