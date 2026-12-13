@@ -11,53 +11,59 @@ import FaqList, { type Faq } from '../components/FaqList.tsx';
 import { goToDashboard } from '../utils/goToDashboard.ts';
 import { MARKETING_PLANS } from '../constants/pricing.ts';
 
+/** A cell is a tick (`true`), "not included" (`false`) or a short value such as a price. */
+type CompareCell = boolean | string;
+
 interface CompareRow {
   label: string;
-  /** Whether each plan includes it, in `MARKETING_PLANS` order (Bootstrapped, Scale, Enterprise). */
-  included: readonly boolean[];
+  /** One cell per plan, in `MARKETING_PLANS` order (Standard, Custom). */
+  cells: readonly CompareCell[];
 }
 
 const COMPARE_ROWS: readonly CompareRow[] = [
-  { label: 'Equity & vesting schedules', included: [true, true, true] },
-  { label: 'Roles & responsibilities', included: [true, true, true] },
-  { label: 'Intellectual property', included: [true, true, true] },
-  { label: 'Decision-making & voting', included: [true, true, true] },
-  { label: 'Non-compete & exit clauses', included: [true, true, true] },
-  { label: 'Email support', included: [true, true, true] },
-  { label: 'Priority support', included: [false, true, true] },
-  { label: 'Attorney review', included: [false, true, true] },
-  { label: 'Cofounder coaching', included: [false, true, true] },
-  { label: 'Dedicated account manager', included: [false, false, true] },
-  { label: 'Bulk licensing', included: [false, false, true] },
-  { label: 'Branded experience', included: [false, false, true] },
-  { label: 'Cohort dashboard', included: [false, false, true] },
+  { label: 'Price', cells: ['$49, one-time', 'Volume pricing'] },
+  { label: 'Who it’s for', cells: ['One founding team', 'Accelerators, VCs, universities'] },
+  { label: 'Agreements included', cells: ['One company', 'One per team you back'] },
+  { label: 'Answer in your own words', cells: [true, true] },
+  { label: 'Smart follow-up questions', cells: [true, true] },
+  { label: 'Equity split guidance', cells: [true, true] },
+  { label: 'Complete cofounder agreement', cells: [true, true] },
+  { label: 'Downloadable PDF agreement', cells: [true, true] },
+  { label: 'Dedicated account manager', cells: [false, true] },
+  { label: 'Track every team’s progress', cells: [false, true] },
+  { label: 'Branded for your program', cells: [false, true] },
 ];
 
 const FAQS: readonly Faq[] = [
   {
     q: 'Which plan is right for me?',
-    a: "If your cofoundership is fairly simple, get the Bootstrapped plan. You fill out a survey and receive a ready-to-use cofounder agreement. If your cofoundership is more complex, or if you want extra peace of mind, get Scale — you'll get an attorney review and a cofounder coach.",
+    a: "If you're a founding team, get Standard. You tell us about your company in your own words and receive a ready-to-use cofounder agreement. If you're an accelerator, VC or university that wants agreements for the teams you back, talk to us about Custom.",
   },
   {
     q: 'Is the price per agreement or per person?',
-    a: 'The price covers one agreement. You can add as many cofounders as you want, even on the Bootstrapped plan. Only one person pays; they invite everyone else. A new company later needs a separate purchase.',
+    a: 'The price covers one agreement for your company. One founder fills it out on behalf of the whole team, and you can include as many cofounders as you need, even on Standard. A new company later needs a separate purchase.',
   },
   {
     q: 'Do you offer discounts?',
     a: "If you're currently a student, reach out to tim@cherrytree.app with your .edu email and we'll get you a discount.",
   },
   {
-    q: 'Can we upgrade anytime?',
-    a: 'Yes. If you start with Bootstrapped but realize you want an attorney review, you can upgrade to Scale at any time.',
+    q: 'Is it a one-time payment or a subscription?',
+    a: "One-time. There's no subscription and nothing to renew.",
   },
   {
     q: 'Do we pay again to edit later?',
     a: 'No, edit all you want. The only repeat cost is if you create a brand-new agreement for a different company.',
   },
+  {
+    q: 'Can we buy for a whole cohort or portfolio?',
+    a: "Yes. Custom gives accelerators, VCs and universities volume pricing for every team, a dashboard to track each team's progress and a branded experience. Contact sales and we'll set you up.",
+  },
 ];
 
-function Cell({ included }: { included: boolean }) {
-  if (included)
+function Cell({ value }: { value: CompareCell }) {
+  if (typeof value === 'string') return <>{value}</>;
+  if (value)
     return (
       <span className="lp-ppt-check" aria-label="Included">
         ✓
@@ -92,9 +98,9 @@ function CompareTable() {
           {COMPARE_ROWS.map((row) => (
             <tr key={row.label} className="lp-ppt-row">
               <td className="lp-ppt-label">{row.label}</td>
-              {row.included.map((included, i) => (
+              {row.cells.map((value, i) => (
                 <td key={MARKETING_PLANS[i]!.tier}>
-                  <Cell included={included} />
+                  <Cell value={value} />
                 </td>
               ))}
             </tr>
@@ -112,7 +118,7 @@ function PricingPage() {
     path: '/pricing',
     title: 'Pricing — Cherrytree',
     description:
-      'Affordable cofounder agreement pricing. Bootstrapped at $200, Scale at $2,000, Enterprise custom.',
+      'Affordable cofounder agreement pricing. Standard at $49, Custom priced on request.',
     breadcrumbs: [{ name: 'Home', url: '/' }, { name: 'Pricing' }],
   });
 

@@ -123,12 +123,11 @@ describe('LandingPage', () => {
     renderPage();
     const plans = Array.from(document.querySelectorAll('#pricing .lp-pw-card'));
     expect(plans.map((p) => p.querySelector('.lp-pw-tier')?.textContent)).toEqual([
-      'Bootstrapped',
-      'Scale',
-      'Enterprise',
+      'Standard',
+      'Custom',
     ]);
-    expect(plans[0]!.querySelector('.lp-pw-price')).toHaveTextContent('$200one-time');
-    expect(plans[2]!.querySelector('.lp-pw-price')).toHaveTextContent(/^Custom$/);
+    expect(plans[0]!.querySelector('.lp-pw-price')).toHaveTextContent('$49one-time');
+    expect(plans[1]!.querySelector('.lp-pw-price')).toHaveTextContent(/^Let's Talk$/);
   });
 
   it('opens the contact form from the contact-sales plan', () => {

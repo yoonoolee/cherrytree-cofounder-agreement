@@ -50,12 +50,12 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
 
 /**
  * A plan card on the marketing pages (LandingPage, PricingPage, `PlanCards`). Its copy differs from
- * `PRICING_PLANS` above (the in-app purchase/upgrade tiers): Bootstrapped/Scale vs Starter/Pro,
+ * `PRICING_PLANS` above (the in-app purchase/upgrade tiers): Standard/Custom vs Starter/Pro,
  * and the feature lists.
  */
 export interface MarketingPlan {
   tier: string;
-  /** `$…`, shown as a one-time price, or `Custom` for the quote-based tier. */
+  /** `$…`, shown as a one-time price, or `Let's Talk` for the quote-based tier. */
   price: string;
   features: readonly string[];
   cta: string;
@@ -65,35 +65,24 @@ export interface MarketingPlan {
 
 export const MARKETING_PLANS: readonly MarketingPlan[] = [
   {
-    tier: 'Bootstrapped',
-    price: '$200',
+    tier: 'Standard',
+    price: '$49',
     features: [
-      'Expert-designed survey',
-      'Comprehensive agreements',
-      'Proprietary equity calculator',
-      'Best practices and tips',
-      'Up to 5 collaborators',
+      'Answer in your own words',
+      'Smart follow-up questions',
+      'Complete 10-section agreement',
+      'Review and edit before you sign',
+      'Covers all your cofounders',
     ],
     cta: 'Get started',
   },
   {
-    tier: 'Scale',
-    price: '$2,000',
+    tier: 'Custom',
+    price: "Let's Talk",
     features: [
-      'Everything in Bootstrapped',
-      'Final attorney review',
-      'Personalized onboarding',
-      'Cofounder coaching',
-      'Priority support',
-    ],
-    cta: 'Get started',
-  },
-  {
-    tier: 'Enterprise',
-    price: 'Custom',
-    features: [
-      'Everything in Scale, for your cohort',
-      'Cohort dashboard and progress tracking',
+      'Everything included in Standard',
+      'Volume pricing for your cohort or portfolio',
+      'Dashboard to track each team’s progress',
       'Branded experience for your program',
       'Dedicated account support',
     ],

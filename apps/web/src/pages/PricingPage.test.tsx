@@ -51,8 +51,9 @@ describe('PricingPage', () => {
       'Which plan is right for me?',
       'Is the price per agreement or per person?',
       'Do you offer discounts?',
-      'Can we upgrade anytime?',
+      'Is it a one-time payment or a subscription?',
       'Do we pay again to edit later?',
+      'Can we buy for a whole cohort or portfolio?',
     ]);
     expect(faq.mainEntity[2]?.acceptedAnswer.text).toMatch(/tim@cherrytree\.app/);
 
@@ -60,24 +61,22 @@ describe('PricingPage', () => {
     expect(document.getElementById('faq-schema')).toBeNull();
   });
 
-  it('renders the three plans with their prices, features and calls to action', () => {
+  it('renders the two plans with their prices, features and calls to action', () => {
     renderPage();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Vest assured.');
 
-    const [bootstrapped, scale, enterprise] = cards();
-    expect(cards()).toHaveLength(3);
-    expect(bootstrapped?.querySelector('.lp-pw-tier')).toHaveTextContent('Bootstrapped');
-    expect(bootstrapped?.querySelector('.lp-pw-price')).toHaveTextContent('$200one-time');
-    expect(bootstrapped?.querySelectorAll('.lp-pw-features li')).toHaveLength(5);
+    const [standard, custom] = cards();
+    expect(cards()).toHaveLength(2);
+    expect(standard?.querySelector('.lp-pw-tier')).toHaveTextContent('Standard');
+    expect(standard?.querySelector('.lp-pw-price')).toHaveTextContent('$49one-time');
+    expect(standard?.querySelectorAll('.lp-pw-features li')).toHaveLength(5);
 
-    expect(scale?.querySelector('.lp-pw-price')).toHaveTextContent('$2,000one-time');
-    expect(scale?.querySelector('.lp-pw-features li')).toHaveTextContent(
-      'Everything in Bootstrapped',
+    expect(custom?.querySelector('.lp-pw-tier')).toHaveTextContent('Custom');
+    expect(custom?.querySelector('.lp-pw-price')).toHaveTextContent(/^Let's Talk$/);
+    expect(custom?.querySelector('.lp-pw-features li')).toHaveTextContent(
+      'Everything included in Standard',
     );
-
-    expect(enterprise?.querySelector('.lp-pw-tier')).toHaveTextContent('Enterprise');
-    expect(enterprise?.querySelector('.lp-pw-price')).toHaveTextContent(/^Custom$/);
-    expect(enterprise?.querySelector('button')).toHaveTextContent('Contact sales');
+    expect(custom?.querySelector('button')).toHaveTextContent('Contact sales');
 
     expect(screen.getByTestId('nav')).toBeInTheDocument();
     expect(screen.getByTestId('footer')).toBeInTheDocument();
@@ -116,20 +115,20 @@ describe('PricingPage', () => {
     renderPage();
     expect(
       Array.from(document.querySelectorAll('.lp-ppt-table th'), (th) => th.textContent),
-    ).toEqual(['Feature', 'Bootstrapped', 'Scale', 'Enterprise']);
+    ).toEqual(['Feature', 'Standard', 'Custom']);
     const rows = Array.from(document.querySelectorAll('.lp-ppt-row'));
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(11);
+    expect(rows[0]?.querySelectorAll('td')[1]).toHaveTextContent('$49, one-time');
     const marks = (column: number) =>
       rows.filter((row) => row.querySelectorAll('td')[column]?.textContent === '✓').length;
-    expect(marks(1)).toBe(6); // Bootstrapped
-    expect(marks(2)).toBe(9); // Scale
-    expect(marks(3)).toBe(13); // Enterprise
+    expect(marks(1)).toBe(5); // Standard
+    expect(marks(2)).toBe(8); // Custom
     expect(rows.at(-1)?.querySelectorAll('td')[1]).toHaveTextContent('Not included');
   });
 
   it('opens an FAQ on click and closes it again', () => {
     renderPage();
-    const question = 'Can we upgrade anytime?';
+    const question = 'Is it a one-time payment or a subscription?';
     expect(faqBody(question)).not.toHaveClass('open');
 
     fireEvent.click(screen.getByRole('button', { name: question }));
