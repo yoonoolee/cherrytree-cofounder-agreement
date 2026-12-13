@@ -332,6 +332,8 @@ async def _save(
                 )
             ),
         )
+        # The dashboard shows when the agreement was last worked on.
+        transaction.update(project_ref(db, project_id), {"lastUpdated": now})
 
     await save(db.transaction())
     get_client().update_current_span(

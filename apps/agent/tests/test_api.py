@@ -278,6 +278,8 @@ async def test_a_turn_streams_highlights_and_saves_with_its_checklist_changes(
 
     saved_state = await state(db)
     assert saved_state["turnCount"] == 1
+    project = (await project_ref(db, PROJECT_ID).get()).to_dict() or {}
+    assert project["lastUpdated"] == turn["createdAt"]
     assert saved_state["screens"][0]["followups"][0]["status"] == "current"
     assert items(saved_state)["company_2"]["status"] == "skipped"
 
