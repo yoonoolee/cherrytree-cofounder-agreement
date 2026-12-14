@@ -35,10 +35,7 @@ import {
   screenFor,
   threadReplies,
 } from '../../utils/advisorScreen.ts';
-import { canViewTransition, withViewTransition } from '../../utils/viewTransition.ts';
-
-/** How long a sent follow-up's exchange takes to fade in (index.css `--animate-arrive`). */
-const FOLLOWUP_ARRIVE_MS = 600;
+import { withViewTransition } from '../../utils/viewTransition.ts';
 
 /**
  * The Advisor interview: one screen per question the Advisor asks. A blank screen asks it; once the
@@ -189,20 +186,10 @@ function AdvisorView({ projectId }: { projectId: string }) {
     setReply('');
     void send(screen.id, text, state.turnCount).then((ok) => !ok && setReply(text));
   };
-  // The first reply moves up into the thread; a follow-up's exchange lifts out of the bottom sheet
-  // into a card on the thread, or without view transitions fades in there (ScreenThread). The pen
-  // draws the highlights once it's in place.
-  const submitWithTransition = () => {
-    const index = state.turnCount;
-    const startPen = () => setPen({ turn: index, drawn: 0 });
-    if (screen.turns.length === 0) {
-      void withViewTransition(submit, 'reply').then(startPen);
-    } else if (canViewTransition()) {
-      void withViewTransition(submit, 'followup').then(startPen);
-    } else {
-      submit();
-      window.setTimeout(startPen, FOLLOWUP_ARRIVE_MS);
-    }
+  // The card turns over as the reply is sent (ScreenThread), and the pen draws its highlights in.
+  const submitAndDraw = () => {
+    setPen({ turn: state.turnCount, drawn: 0 });
+    submit();
   };
 
   const followupBox = (
@@ -217,7 +204,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
     number: numberOf(followupId),
     value: reply,
     onChange: setReply,
-    onSubmit: submitWithTransition,
+    onSubmit: submitAndDraw,
     canSend,
   });
 
@@ -228,7 +215,7 @@ function AdvisorView({ projectId }: { projectId: string }) {
       kind: 'thinking',
       answer: highlightsIn ? (liveTurn?.answer ?? '') : '',
       replyMoving: live !== null && live.index !== pen?.turn,
-      reply: screen.turns.length > 0,
+      reply: false,
     };
   } else if (liveFollowup) {
     box = followupBox(liveFollowup.message, liveFollowup.id, liveFollowup.question, false);
@@ -284,42 +271,64 @@ function AdvisorView({ projectId }: { projectId: string }) {
           {sectionMenu}
         </div>
       }
-      footer={
-        box && (
-          <BottomBox content={box} streamTurn={sweeping?.index ?? null}>
-            {errorAlert}
-          </BottomBox>
-        )
-      }
     >
       <LeavePrompt when={liveTurn !== null} message={ADVISOR_COPY.leaveWhileAnswering} />
-      {screen.turns.length === 0 && !liveTurn ? (
-        <>
-          <AskView
-            question={screen.question}
-            value={reply}
-            onChange={setReply}
-            onSubmit={submitWithTransition}
-          />
-          {errorAlert}
-        </>
-      ) : (
-        <ScreenThread
-          screen={screen}
-          state={state}
-          replies={replies}
-          sending={liveTurn?.index ?? null}
-          pen={{
-            drawn,
-            onDrawn: (stroke) =>
-              setPen((current) =>
-                current?.drawn === stroke ? { ...current, drawn: stroke + 1 } : current,
-              ),
-          }}
-          numbered={highlights}
-          numberOf={numberOf}
-        />
-      )}
+      <ScreenThread
+        screen={screen}
+        state={state}
+        replies={replies}
+        pen={{
+          drawn,
+          onDrawn: (stroke) =>
+            setPen((current) =>
+              current?.drawn === stroke ? { ...current, drawn: stroke + 1 } : current,
+            ),
+        }}
+        numbered={highlights}
+        numberOf={numberOf}
+        ask={
+          screen.turns.length === 0 && !liveTurn ? (
+            <>
+              <AskView
+                question={screen.question}
+                value={reply}
+                onChange={setReply}
+                onSubmit={submitAndDraw}
+              />
+              {errorAlert}
+            </>
+          ) : (
+            box?.kind === 'followup' && (
+              <>
+                <AskView
+                  question={box.question ?? ''}
+                  lead={box.message}
+                  number={box.number}
+                  ready={box.canSend}
+                  value={reply}
+                  onChange={setReply}
+                  onSubmit={submitAndDraw}
+                />
+                {errorAlert}
+              </>
+            )
+          )
+        }
+        thinking={
+          box?.kind === 'thinking' && (
+            <BottomBox content={box} streamTurn={sweeping?.index ?? null}>
+              {errorAlert}
+            </BottomBox>
+          )
+        }
+        done={
+          box?.kind === 'moving' && (
+            <BottomBox content={box} streamTurn={sweeping?.index ?? null}>
+              {errorAlert}
+            </BottomBox>
+          )
+        }
+      />
     </ProjectLayout>
   );
 }

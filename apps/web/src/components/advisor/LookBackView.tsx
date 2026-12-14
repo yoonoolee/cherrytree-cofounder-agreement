@@ -50,7 +50,6 @@ function LookBackView({
         screen={screen}
         state={state}
         replies={replies}
-        sending={null}
         pen={STILL_PEN}
         numbered={highlights}
         numberOf={numberOf}

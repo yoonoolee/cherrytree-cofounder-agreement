@@ -114,8 +114,11 @@ function finishStroke(text: string) {
 const tagOf = (text: string) => markText(text)[0]?.querySelector('[aria-hidden="true"]') ?? null;
 
 /** The number tag beside a follow-up question, if it has one. */
-const numberBeside = (question: string) =>
-  screen.getByText(question).parentElement?.previousElementSibling ?? null;
+/** The number before a question: on its card, or on its edge in the deck. */
+const numberBeside = (question: string) => {
+  const text = screen.getByText(question);
+  return text.previousElementSibling ?? text.parentElement?.previousElementSibling ?? null;
+};
 
 beforeEach(() => {
   mocks.streamAdvisorTurn.mockReset();
@@ -161,9 +164,8 @@ describe('AdvisorView', () => {
       ],
     });
     render(ui());
-    expect(
-      screen.getByRole('heading', { name: 'Whose idea was the company?' }),
-    ).toBeInTheDocument();
+    // Covered: its answered card sits behind the card that moves on.
+    expect(screen.getByText('Whose idea was the company?')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Background' }));
     fireEvent.click(screen.getByRole('button', { name: 'How did you two meet?' }));
@@ -174,9 +176,7 @@ describe('AdvisorView', () => {
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to current question' }));
-    expect(
-      screen.getByRole('heading', { name: 'Whose idea was the company?' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Whose idea was the company?')).toBeInTheDocument();
   });
 
   it('streams a reply in place: highlights drawn one at a time, then the answer and follow-up', async () => {
@@ -212,11 +212,13 @@ describe('AdvisorView', () => {
     finishStroke('in 2023');
     expect(tagOf('in 2023')).toHaveTextContent('1');
     expect(tagOf('in 2023')).not.toHaveClass('invisible');
-    // Then it streams in: the answer, then the follow-up, which can be answered once saved.
+    // Then it streams in: the answer, then the follow-up. A reply sent before the turn is saved
+    // goes once it is.
     expect(await screen.findByText('Nice.')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'What month in 2023?' })).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'March.' } });
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(mocks.streamAdvisorTurn).toHaveBeenCalledTimes(1);
     expect(mocks.streamAdvisorTurn).toHaveBeenCalledWith(
       'org_1',
       { reply: REPLY, expectedTurnIndex: 0, timeZone: TIME_ZONE },
@@ -224,14 +226,18 @@ describe('AdvisorView', () => {
     );
 
     await stream.release();
-    // The saved turn and question list arrive through Firestore.
+    // The saved turn and question list arrive through Firestore; the reply goes, and its card
+    // turns over to the back of the deck.
     oneReplyIn();
     rerender(ui());
-    expect(screen.getByRole('heading', { name: 'What month in 2023?' })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.streamAdvisorTurn).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('heading', { name: 'What month in 2023?' })).toBeNull();
     expect(numberBeside('What month in 2023?')).toHaveTextContent('1');
-    expect(screen.getAllByText('Nice.')).toHaveLength(1);
-    expect(replyBox()).toHaveValue('March.');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(mocks.streamAdvisorTurn).toHaveBeenLastCalledWith(
+      'org_1',
+      { reply: 'March.', expectedTurnIndex: 1, timeZone: TIME_ZONE },
+      expect.any(AbortSignal),
+    );
   });
 
   it('draws every highlight before the response, also when the turn is saved first', async () => {
@@ -328,60 +334,21 @@ describe('AdvisorView', () => {
     expect(numberBeside('Who suggested it?')).toHaveTextContent('1');
   });
 
-  it('holds the highlights and the answer until the reply has moved into the thread', async () => {
-    let finish: () => void = () => {};
-    const finished = new Promise<void>((resolve) => (finish = resolve));
-    document.startViewTransition = vi.fn((options: StartViewTransitionOptions) => {
-      void options.update?.();
-      return { finished } as ViewTransition;
-    }) as typeof document.startViewTransition;
-    // @ts-expect-error -- jsdom has no view transitions; this test added one.
-    onTestFinished(() => delete document.startViewTransition);
+  it('turns the answered card over as the reply is sent, with the Advisor at work on the next', () => {
     controlledStream(mocks.streamAdvisorTurn, [
-      { type: 'green_highlight', highlight: { text: 'Oakland', start: 28, end: 35 } },
-      { type: 'answer_delta', text: 'Nice.' },
       { type: 'done', index: 0, message: makeMessage({ answer: 'Nice.' }) },
     ]);
     render(ui());
     sendReply(REPLY);
-
-    // The turn streams its highlight and answer, but the reply is still moving, so the dots wait
-    // unseen and nothing the Advisor wrote shows yet.
-    await expect(
-      waitFor(() => expect(isDrawing('Oakland')).toBe(true), { timeout: 500 }),
-    ).rejects.toThrow();
-    expect(screen.queryByText('Nice.')).toBeNull();
-    expect(screen.getByRole('status')).toHaveClass('invisible');
-
-    await act(async () => finish());
-    await waitFor(() => expect(isDrawing('Oakland')).toBe(true));
+    // The question and the reply show on the card's edge behind; the next card is in front.
+    expect(screen.queryByRole('heading', { name: 'How did you two meet?' })).toBeNull();
+    expect(screen.getByText('How did you two meet?')).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.textContent === REPLY)).toBeInTheDocument();
     expect(screen.getByRole('status')).not.toHaveClass('invisible');
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
   });
 
-  it('names only the pieces of the reply moving into the thread', () => {
-    const question = () => screen.getByRole('heading', { name: 'How did you two meet?' });
-    const reply = () =>
-      screen.getByText(
-        (_, el) => el?.tagName === 'P' && el.textContent?.startsWith('We met') === true,
-      );
-    controlledStream(mocks.streamAdvisorTurn, [
-      { type: 'done', index: 0, message: makeMessage({ answer: 'Nice.' }) },
-    ]);
-    const { rerender } = render(ui());
-    sendReply(REPLY);
-    // The first reply arrives with the screen's question.
-    expect(question().parentElement?.style.viewTransitionName).toBe('advisor-question');
-    expect(reply().style.viewTransitionName).toBe('advisor-reply');
-
-    // Once saved, they are thread like any other, so the next reply moves them with the thread.
-    oneReplyIn();
-    rerender(ui());
-    expect(question().parentElement?.style.viewTransitionName).toBe('');
-    expect(reply().style.viewTransitionName).toBe('');
-  });
-
-  it('brings each new exchange up under the header, and the latest one on open', async () => {
-    const jumps = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  it('asks each follow-up on a card of its own, with the answered cards behind it', async () => {
     const when = makeFollowup('f_when', 'What month in 2023?', 'in 2023', { status: 'done' });
     const who = makeFollowup('f_who', 'Who suggested it?', null, { status: 'current' });
     setData({
@@ -396,18 +363,26 @@ describe('AdvisorView', () => {
       { type: 'done', index: 2, message: makeMessage({ answer: 'Thanks.' }) },
     ]);
     render(ui());
-    expect(jumps).toHaveBeenCalledTimes(1);
-    expect(jumps).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'instant' }));
+    // The follow-up's card is in front; the answered ones show their edges behind it.
+    expect(screen.getByRole('heading', { level: 1, name: 'Who suggested it?' })).toBeVisible();
+    expect(screen.getByText('What month in 2023?')).toBeInTheDocument();
+    expect(screen.getByText('March.')).toBeInTheDocument();
 
-    // A sent follow-up scrolls there gently while its exchange fades in.
+    // Flipping back brings an answered card to the front, read only; flipping forward returns.
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    expect(screen.getByRole('heading', { level: 1, name: 'What month in 2023?' })).toBeVisible();
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    const inHand = document.querySelector<HTMLElement>('[data-peek="below-0"]');
+    if (!inHand) throw new Error('No edge of the card in hand under the deck');
+    fireEvent.click(inHand);
+    expect(screen.getByRole('heading', { level: 1, name: 'Who suggested it?' })).toBeVisible();
+
+    // Sent, the card turns over: its question and reply show on its edge behind the next card.
     sendReply('Avery did.');
-    expect(jumps).toHaveBeenCalledTimes(2);
-    expect(jumps).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'smooth' }));
-    expect(screen.getByText('Avery did.', { selector: 'p' }).closest('section')).toHaveClass(
-      'animate-arrive',
-    );
+    expect(screen.queryByRole('heading', { name: 'Who suggested it?' })).toBeNull();
+    expect(screen.getByText('Who suggested it?')).toBeInTheDocument();
+    expect(screen.getByText('Avery did.')).toBeInTheDocument();
     await stream.release();
-    vi.restoreAllMocks();
   });
 
   it('asks a follow-up on something the replies left out without a number', () => {

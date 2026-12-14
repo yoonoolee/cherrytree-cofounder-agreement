@@ -4,7 +4,7 @@ import { ADVISOR_REPLY_MAX_LENGTH, type AdvisorMessage } from '@cherrytree/share
 import AdvisorText from './AdvisorText.tsx';
 import { NumberTag } from './MarkedText.tsx';
 import SourceLinks from './SourceLinks.tsx';
-import { ADVISOR_TEXT, REPLY_TEXT } from './typography.ts';
+import { ADVISOR_TEXT, LEAD_TEXT, REPLY_TEXT } from './typography.ts';
 import ArrowButton from '../ArrowButton.tsx';
 import Working from '../status/Working.tsx';
 import { ADVISOR_COPY, ADVISOR_MOVE_ON } from '../../constants/advisor.ts';
@@ -51,7 +51,7 @@ function Answer({ text }: { text: string | null }) {
 }
 
 /** Collapsed under the question: the web pages the answer used. */
-function Sources({ message }: { message: AdvisorMessage }) {
+export function Sources({ message }: { message: AdvisorMessage }) {
   if (message.sources.length === 0) return null;
   return (
     <details className="mt-2 text-sm text-ink-muted">
@@ -163,7 +163,7 @@ function DoneCard({
   onNext: () => void;
 }) {
   return (
-    <div className="mt-5 flex animate-rise flex-col items-center rounded-2xl border border-dash-line bg-dash-surface/50 px-6 py-8 text-center">
+    <div className="mt-10 flex animate-rise flex-col items-center text-center">
       <span className="flex size-10 items-center justify-center rounded-full bg-dash-accent text-white">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-5">
           <path
@@ -201,11 +201,11 @@ function BottomBox({
   } = useStreamIn(streamTurn, responseText(content));
   const shown: Shown = { answer, question, done };
   return (
-    // In the page's bottom sheet (ProjectLayout), above the disclaimer.
-    <div className="animate-rise pt-8 pb-3 sm:pt-10">
+    // On the deck's front card (ScreenThread).
+    <div className="animate-rise">
       {content.kind === 'thinking' && (
         <>
-          <div className={`mb-8 ${ADVISOR_TEXT}`} aria-live="polite" aria-busy>
+          <div className={LEAD_TEXT} aria-live="polite" aria-busy>
             {shown.answer ? (
               <AdvisorText text={shown.answer} />
             ) : (
